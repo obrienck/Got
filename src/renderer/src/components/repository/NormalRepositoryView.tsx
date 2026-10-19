@@ -11,7 +11,8 @@ import {
   Plus,
   Check,
   Loader2,
-  Server
+  Server,
+  Cloud
 } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { initialsFor, avatarColorFor } from '../../lib/avatar'
@@ -21,6 +22,7 @@ import FileTree from '../FileTree'
 import DiffView from '../DiffView'
 import BlameView from '../BlameView'
 import ThemeToggle from '../ThemeToggle'
+import RemoteCheckoutNotice from '../RemoteCheckoutNotice'
 import gotLogo from '../../assets/got-logo-transparent.png'
 import { laneX, edgeY, edgePath, ROW_HEIGHT } from './graph-geometry'
 import type { RepositoryViewContentProps } from './types'
@@ -134,6 +136,8 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
     branches,
     branchColors,
     checkoutMutation,
+    remoteOnlyBranches,
+    remoteCheckout,
     setShowBranchManager,
     pullMutation,
     pushMutation,
@@ -307,6 +311,40 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
                 })}
               </div>
             </div>
+
+            {/* Remote-only branches — clicking creates a local tracking branch */}
+            {(remoteOnlyBranches.length > 0 || remoteCheckout.notice) && (
+              <div className="mt-6">
+                <div className="flex h-8 items-center px-2">
+                  <h2 className="text-[11px] font-bold tracking-wider text-slate-500">
+                    REMOTE BRANCHES
+                  </h2>
+                </div>
+                <RemoteCheckoutNotice remoteCheckout={remoteCheckout} synth={false} />
+                <div className="flex flex-col gap-0.5">
+                  {remoteOnlyBranches.map((branch) => (
+                    <button
+                      key={branch}
+                      disabled={remoteCheckout.checkoutMutation.isPending}
+                      onClick={() => remoteCheckout.checkoutMutation.mutate(branch)}
+                      title={`Check out ${branch} as a local tracking branch`}
+                      className="group flex items-center justify-between rounded px-2 py-1.5 text-sm text-slate-500 transition-colors hover:bg-white/5 hover:text-slate-200 disabled:cursor-wait"
+                    >
+                      <div className="flex items-center gap-2 truncate">
+                        <Cloud className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{branch}</span>
+                      </div>
+                      {remoteCheckout.checkoutMutation.isPending &&
+                      remoteCheckout.checkoutMutation.variables === branch ? (
+                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                      ) : (
+                        <span className="hidden text-[10px] group-hover:block">Checkout</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </ScrollArea>
         </div>
 

@@ -24,6 +24,8 @@ import gotLogo from '../src/assets/got-logo-transparent.png'
 import { IS_MAC, DRAG_REGION, NO_DRAG } from '../src/lib/platform'
 import { repoDisplayName } from '../../shared/repo-location'
 import { useAppTheme } from '../src/context/ThemeContext'
+import { useRemoteCheckout } from '../src/hooks/useRemoteCheckout'
+import RemoteCheckoutNotice from '../src/components/RemoteCheckoutNotice'
 
 interface BranchManagerScreenProps {
   repoPath: string
@@ -84,6 +86,8 @@ export default function BranchManagerScreen({
     onSuccess: invalidateRefs
   })
 
+  const remoteCheckout = useRemoteCheckout(repoPath, invalidateRefs)
+
   const createBranchMutation = useMutation({
     mutationFn: (name: string) => window.gitAPI.createBranch(repoPath, name),
     onSuccess: () => {
@@ -95,7 +99,8 @@ export default function BranchManagerScreen({
 
   const currentBranch: string = localBranches?.current || statusData?.current || ''
   const locals: string[] = localBranches?.all || []
-  const remotes: string[] = remoteBranches?.all || []
+  // simple-git already drops "origin/HEAD -> origin/main"; guard in case it doesn't
+  const remotes: string[] = (remoteBranches?.all || []).filter((b: string) => !b.includes(' -> '))
   const tags: string[] = tagsData?.all || []
   const stashes: any[] = stashesData?.all || []
   const commits: any[] = logData?.all || []
@@ -340,26 +345,40 @@ export default function BranchManagerScreen({
                     synth ? 'text-[#00f0ff] neon-text-cyan' : 'text-slate-500'
                   )}
                 >
-                  Remote: origin
+                  Remote Branches
                 </h3>
                 <span className={cn('text-[10px]', synth ? 'text-[#5c3f46]' : 'text-slate-600')}>
                   {remotes.length}
                 </span>
               </div>
+              <RemoteCheckoutNotice remoteCheckout={remoteCheckout} synth={synth} />
               <ul className="space-y-0.5">
                 {remotes.map((branch) => (
                   <li key={branch}>
-                    <div
+                    <button
+                      disabled={remoteCheckout.checkoutMutation.isPending}
+                      onClick={() => remoteCheckout.checkoutMutation.mutate(branch)}
+                      title={`Check out ${branch} as a local tracking branch`}
                       className={cn(
-                        'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
+                        'group w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors disabled:cursor-wait',
                         synth
-                          ? 'hover:bg-[#26193a] text-[#ac878f]'
-                          : 'hover:bg-white/5 text-slate-500'
+                          ? 'hover:bg-[#26193a] text-[#ac878f] hover:text-[#00f0ff]'
+                          : 'hover:bg-white/5 text-slate-500 hover:text-slate-300'
                       )}
                     >
-                      <Cloud className="w-4 h-4 shrink-0" />
-                      <span className="text-sm truncate">{branch}</span>
-                    </div>
+                      <div className="flex items-center gap-2 truncate">
+                        <Cloud className="w-4 h-4 shrink-0" />
+                        <span className="text-sm truncate">{branch}</span>
+                      </div>
+                      {remoteCheckout.checkoutMutation.isPending &&
+                      remoteCheckout.checkoutMutation.variables === branch ? (
+                        <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
+                      ) : (
+                        <span className="text-[10px] shrink-0 hidden group-hover:block">
+                          Checkout
+                        </span>
+                      )}
+                    </button>
                   </li>
                 ))}
                 {remotes.length === 0 && (

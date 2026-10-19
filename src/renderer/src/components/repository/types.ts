@@ -7,6 +7,7 @@ import type { CommitGraphLayout, GraphCommit } from '../../lib/commit-graph'
 import type { DiffFile } from '../../lib/diff-parser'
 import type { BlameLine } from '../../lib/blame-parser'
 import type { AppTheme } from '../../context/ThemeContext'
+import type { RemoteCheckout } from '../../hooks/useRemoteCheckout'
 
 export interface RepositoryViewContentProps {
   repoPath: string
@@ -41,6 +42,9 @@ export interface RepositoryViewContentProps {
   branches: string[]
   branchColors: Record<string, string>
   checkoutMutation: UseMutationResult<unknown, Error, string>
+  // Remote branches with no local branch of the same name ("origin/foo")
+  remoteOnlyBranches: string[]
+  remoteCheckout: RemoteCheckout
   setShowBranchManager: (show: boolean) => void
 
   // Pull/push

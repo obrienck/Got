@@ -20,6 +20,8 @@ import NormalRepositoryView from '../src/components/repository/NormalRepositoryV
 import SynthRepositoryView from '../src/components/repository/SynthRepositoryView'
 import { GRAPH_COLORS } from '../src/components/repository/graph-geometry'
 import type { RepositoryViewContentProps } from '../src/components/repository/types'
+import { useRemoteCheckout } from '../src/hooks/useRemoteCheckout'
+import { remoteOnlyBranches } from '../../shared/remote-branch'
 
 interface RepositoryViewProps {
   repoPath: string
@@ -68,6 +70,11 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     queryFn: () => window.gitAPI.branchesLocal(repoPath)
   })
 
+  const { data: remoteBranches } = useQuery({
+    queryKey: ['branchesRemote', repoPath],
+    queryFn: () => window.gitAPI.branchesRemote(repoPath)
+  })
+
   // --- Files tab: diff for whichever commit is selected in the Graph tab ---
 
   const { data: filesTabRawDiff, isLoading: isLoadingFilesTabDiff } = useQuery({
@@ -108,6 +115,7 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     queryClient.invalidateQueries({ queryKey: ['status', repoPath] })
     queryClient.invalidateQueries({ queryKey: ['log', repoPath] })
     queryClient.invalidateQueries({ queryKey: ['branchesLocal', repoPath] })
+    queryClient.invalidateQueries({ queryKey: ['branchesRemote', repoPath] })
   }
 
   const stageMutation = useMutation({
@@ -136,6 +144,8 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     mutationFn: (branch: string) => window.gitAPI.checkout(repoPath, branch),
     onSuccess: invalidateQueries
   })
+
+  const remoteCheckout = useRemoteCheckout(repoPath, invalidateQueries)
 
   const pullMutation = useMutation({
     mutationFn: () => window.gitAPI.pull(repoPath),
@@ -166,6 +176,7 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
   })
 
   const branches: string[] = localBranches?.all || []
+  const remoteOnly = remoteOnlyBranches(remoteBranches?.all || [], branches)
 
   const branchColors: Record<string, string> = {}
   branches.forEach((b, i) => {
@@ -258,6 +269,8 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     branches,
     branchColors,
     checkoutMutation,
+    remoteOnlyBranches: remoteOnly,
+    remoteCheckout,
     setShowBranchManager,
     pullMutation,
     pushMutation,

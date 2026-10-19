@@ -9,6 +9,7 @@ import { repoManager } from './repo-manager'
 import { formatCoderLocation, isLegacySshLocation } from '../shared/repo-location'
 import { checkConnection, friendlyCoderError, runRemote, shellQuote } from './ssh'
 import { listWorkspaces, startWorkspace } from './coder'
+import type { StashSaveOptions } from './git-service'
 
 // Handle ESM/CJS interop — electron-store v11 is ESM-only
 const Store = (StoreModule as any).default || StoreModule
@@ -265,6 +266,29 @@ export function setupIpcHandlers(): void {
   ipcMain.handle('git:stashes', async (_, repoPath: string) => {
     const result = await repoManager.getRepo(repoPath).stashes()
     return toPlain(result)
+  })
+
+  ipcMain.handle(
+    'git:stashSave',
+    async (_, repoPath: string, message?: string, options?: StashSaveOptions) => {
+      return repoManager.getRepo(repoPath).stashSave(message, options)
+    }
+  )
+
+  ipcMain.handle('git:stashApply', async (_, repoPath: string, ref: string) => {
+    return repoManager.getRepo(repoPath).stashApply(ref)
+  })
+
+  ipcMain.handle('git:stashPop', async (_, repoPath: string, ref: string) => {
+    return repoManager.getRepo(repoPath).stashPop(ref)
+  })
+
+  ipcMain.handle('git:stashDrop', async (_, repoPath: string, ref: string) => {
+    return repoManager.getRepo(repoPath).stashDrop(ref)
+  })
+
+  ipcMain.handle('git:stashShow', async (_, repoPath: string, ref: string) => {
+    return repoManager.getRepo(repoPath).stashShow(ref)
   })
 
   ipcMain.handle('git:createBranch', async (_, repoPath: string, name: string) => {

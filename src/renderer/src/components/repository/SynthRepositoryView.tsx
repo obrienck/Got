@@ -15,6 +15,7 @@ import FileTree from '../FileTree'
 import DiffView from '../DiffView'
 import BlameView from '../BlameView'
 import ThemeToggle from '../ThemeToggle'
+import StashButton from '../StashButton'
 import { laneX, edgeY, edgePath, ROW_HEIGHT } from './graph-geometry'
 import type { RepositoryViewContentProps } from './types'
 
@@ -47,6 +48,7 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
     setShowBranchManager,
     pullMutation,
     pushMutation,
+    stashSaveMutation,
     isLoadingLog,
     logData,
     graphCommits,
@@ -123,6 +125,7 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
               )}
               Push
             </button>
+            <StashButton synth stashSaveMutation={stashSaveMutation} />
             <button
               onClick={() => setShowBranchManager(true)}
               className="flex items-center gap-1.5 rounded bg-gradient-to-r from-[#ff007f] to-[#ba005b] px-3 py-1 text-xs font-bold text-white shadow-lg shadow-[#ff007f]/30 transition-all hover:brightness-125"

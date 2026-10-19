@@ -21,6 +21,7 @@ import FileTree from '../FileTree'
 import DiffView from '../DiffView'
 import BlameView from '../BlameView'
 import ThemeToggle from '../ThemeToggle'
+import StashButton from '../StashButton'
 import gotLogo from '../../assets/got-logo-transparent.png'
 import { laneX, edgeY, edgePath, ROW_HEIGHT } from './graph-geometry'
 import type { RepositoryViewContentProps } from './types'
@@ -137,6 +138,7 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
     setShowBranchManager,
     pullMutation,
     pushMutation,
+    stashSaveMutation,
     isLoadingLog,
     logData,
     graphCommits,
@@ -207,6 +209,7 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
               )}
               Push
             </Button>
+            <StashButton synth={false} stashSaveMutation={stashSaveMutation} className={NO_DRAG} />
             <Button
               size="sm"
               className={cn(

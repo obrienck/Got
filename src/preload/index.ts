@@ -50,6 +50,9 @@ export const gitAPI = {
     ipcRenderer.invoke('git:getFileBlame', repoPath, filePath),
   pull: (repoPath: string) => ipcRenderer.invoke('git:pull', repoPath),
   push: (repoPath: string) => ipcRenderer.invoke('git:push', repoPath),
+  undoState: (repoPath: string) => ipcRenderer.invoke('git:undoState', repoPath),
+  undo: (repoPath: string) => ipcRenderer.invoke('git:undo', repoPath),
+  redo: (repoPath: string) => ipcRenderer.invoke('git:redo', repoPath),
   onProgress: (callback: (progress: any) => void) => {
     ipcRenderer.on('git:progress', (_event, progress) => callback(progress))
   }

@@ -9,6 +9,8 @@ import { repoManager } from './repo-manager'
 import { formatCoderLocation, isLegacySshLocation } from '../shared/repo-location'
 import { checkConnection, friendlyCoderError, runRemote, shellQuote } from './ssh'
 import { listWorkspaces, startWorkspace } from './coder'
+import { UndoRefusedError } from './undo-history'
+import type { UndoResult } from '../shared/undo'
 
 // Handle ESM/CJS interop — electron-store v11 is ESM-only
 const Store = (StoreModule as any).default || StoreModule
@@ -295,6 +297,32 @@ export function setupIpcHandlers(): void {
   ipcMain.handle('git:push', async (_, repoPath: string) => {
     const result = await repoManager.getRepo(repoPath).push()
     return toPlain(result)
+  })
+
+  // --- Undo / redo (session-only, operations Got performed) ---
+
+  ipcMain.handle('git:undoState', async (_, repoPath: string) => {
+    return repoManager.getRepo(repoPath).history.getState()
+  })
+
+  const runUndoStep = async (step: () => Promise<string>): Promise<UndoResult> => {
+    try {
+      return { ok: true, message: await step() }
+    } catch (err) {
+      // Refusals carry a user-facing reason; anything else is git's own error
+      const message = err instanceof Error ? err.message : String(err)
+      return { error: err instanceof UndoRefusedError ? message : `Git error: ${message}` }
+    }
+  }
+
+  ipcMain.handle('git:undo', async (_, repoPath: string) => {
+    const history = repoManager.getRepo(repoPath).history
+    return runUndoStep(() => history.undo())
+  })
+
+  ipcMain.handle('git:redo', async (_, repoPath: string) => {
+    const history = repoManager.getRepo(repoPath).history
+    return runUndoStep(() => history.redo())
   })
 
   ipcMain.on('git:progress-start', () => {

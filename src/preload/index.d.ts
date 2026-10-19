@@ -1,5 +1,6 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { CoderWorkspace } from '../shared/coder-workspace'
+import type { UndoResult, UndoState } from '../shared/undo'
 
 declare global {
   interface Window {
@@ -57,6 +58,11 @@ declare global {
       getFileBlame: (repoPath: string, filePath: string) => Promise<string>
       pull: (repoPath: string) => Promise<any>
       push: (repoPath: string) => Promise<any>
+
+      // Undo/redo of operations Got performed this session (push/pull/fetch aren't undoable)
+      undoState: (repoPath: string) => Promise<UndoState>
+      undo: (repoPath: string) => Promise<UndoResult>
+      redo: (repoPath: string) => Promise<UndoResult>
       onProgress: (callback: (progress: any) => void) => void
     }
   }

@@ -19,7 +19,8 @@
     "build:win": "npm run build && electron-builder --win",
     "build:mac": "electron-vite build && electron-builder --mac",
     "build:linux": "electron-vite build && electron-builder --linux",
-    "release": "bash scripts/release.sh"
+    "release": "bash scripts/release.sh",
+    "test": "vitest run"
   },
   "dependencies": {
     "@electron-toolkit/preload": "^3.0.2",
@@ -31,6 +32,7 @@
     "electron-updater": "^6.3.9",
     "lucide-react": "^0.577.0",
     "simple-git": "^3.33.0",
+    "sonner": "^2.0.8",
     "tailwind-merge": "^3.5.0"
   },
   "devDependencies": {
@@ -55,6 +57,7 @@
     "react-dom": "^19.2.1",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.9.3",
-    "vite": "^7.2.6"
+    "vite": "^7.2.6",
+    "vitest": "^3.2.4"
   }
 }

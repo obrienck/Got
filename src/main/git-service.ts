@@ -4,6 +4,7 @@ import { homedir } from 'os'
 import { join, posix } from 'path'
 import type { RepoLocation } from '../shared/repo-location'
 import { runRemote, shellQuote, trackWorkspace } from './ssh'
+import { UndoHistory } from './undo-history'
 
 export interface DirEntry {
   name: string
@@ -18,6 +19,8 @@ export class Repository {
   public path: string
   /** Set for repos in a Coder workspace; every git call then runs over ssh. */
   private workspace: string | null
+  /** Session-only undo/redo of operations performed through this Repository. */
+  public history!: UndoHistory
 
   constructor(location: RepoLocation, bundledGitPath?: string) {
     this.path = location.path
@@ -42,6 +45,7 @@ export class Repository {
         GOT_CODER_WORKSPACE: location.workspace,
         GOT_REMOTE_CWD: location.path
       })
+      this.history = new UndoHistory(this.git)
       return
     }
 
@@ -61,6 +65,7 @@ export class Repository {
       GIT_TERMINAL_PROMPT: '0',
       GIT_ASKPASS: ''
     })
+    this.history = new UndoHistory(this.git)
   }
 
   async status(): Promise<StatusResult> {
@@ -85,10 +90,12 @@ export class Repository {
   }
 
   async commit(message: string, files?: string[]): Promise<any> {
-    if (files && files.length > 0) {
-      await this.git.add(files)
-    }
-    return this.git.commit(message)
+    return this.history.trackCommit(async () => {
+      if (files && files.length > 0) {
+        await this.git.add(files)
+      }
+      return this.git.commit(message)
+    })
   }
 
   async pull(): Promise<any> {
@@ -108,7 +115,7 @@ export class Repository {
   }
 
   async checkout(branch: string): Promise<any> {
-    return this.git.checkout(branch)
+    return this.history.trackCheckout(() => this.git.checkout(branch))
   }
 
   async branchesLocal(): Promise<any> {
@@ -128,7 +135,7 @@ export class Repository {
   }
 
   async createBranch(name: string): Promise<any> {
-    return this.git.checkoutLocalBranch(name)
+    return this.history.trackCreateBranch(name, () => this.git.checkoutLocalBranch(name))
   }
 
   async getUserConfig(): Promise<{ name: string; email: string }> {

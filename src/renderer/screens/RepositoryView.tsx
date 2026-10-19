@@ -3,7 +3,7 @@
 // and derived state, then hands it to NormalRepositoryView or
 // SynthRepositoryView depending on the active theme.
 
-import { useState, useMemo, useRef } from 'react'
+import { useState, useMemo, useRef, useCallback } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Server, RefreshCw, ArrowLeft } from 'lucide-react'
 import { useRepoContext } from '../src/context/RepoContext'
@@ -24,6 +24,9 @@ import type { RepositoryViewContentProps } from '../src/components/repository/ty
 interface RepositoryViewProps {
   repoPath: string
 }
+
+// Commits loaded per page of history; scrolling near the end loads the next page.
+const LOG_PAGE_SIZE = 2000
 
 export default function RepositoryView({ repoPath }: RepositoryViewProps) {
   const { setCurrentRepoPath } = useRepoContext()
@@ -53,10 +56,34 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     refetchInterval: 5000 // Auto-refresh status every 5s
   })
 
-  const { data: logData, isLoading: isLoadingLog } = useQuery({
-    queryKey: ['log', repoPath],
-    queryFn: () => window.gitAPI.log(repoPath, { '--all': true })
+  // History is fetched as one growing window (the first N commits) rather
+  // than separate pages, so the graph layout always covers one consistent
+  // snapshot and lanes don't shift between pages.
+  const [logWindow, setLogWindow] = useState({ repoPath, limit: LOG_PAGE_SIZE })
+  const logLimit = logWindow.repoPath === repoPath ? logWindow.limit : LOG_PAGE_SIZE
+
+  const {
+    data: logData,
+    isLoading: isLoadingLog,
+    isFetching: isFetchingLog,
+    isPlaceholderData: isFetchingMoreCommits
+  } = useQuery({
+    queryKey: ['log', repoPath, logLimit],
+    queryFn: () => window.gitAPI.log(repoPath, { '--all': true, maxCount: logLimit }),
+    // Keep showing the loaded commits while the next page comes in (but never
+    // another repo's commits)
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === repoPath ? previous : undefined
   })
+
+  const loadedCommitCount: number = logData?.all?.length ?? 0
+  const hasMoreCommits = loadedCommitCount >= logLimit
+
+  const loadMoreCommits = useCallback(() => {
+    // Only grow the window once the current one has fully loaded.
+    if (!hasMoreCommits || isFetchingLog) return
+    setLogWindow({ repoPath, limit: logLimit + LOG_PAGE_SIZE })
+  }, [hasMoreCommits, isFetchingLog, repoPath, logLimit])
 
   const { data: userConfig } = useQuery({
     queryKey: ['userConfig', repoPath],
@@ -263,7 +290,9 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     pushMutation,
     isLoadingLog,
     logData,
-    graphCommits,
+    hasMoreCommits,
+    isFetchingMoreCommits,
+    loadMoreCommits,
     graphLayout,
     graphWidth,
     selectedCommit,

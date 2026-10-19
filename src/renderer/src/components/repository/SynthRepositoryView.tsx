@@ -5,7 +5,7 @@
 // their normal styling — they're complex components the Stitch mockup
 // didn't cover, and they still read fine inside the retro shell.
 
-import React from 'react'
+import React, { useMemo } from 'react'
 import { Terminal, Plus, Loader2, Settings, Save } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { initialsFor, avatarColorFor } from '../../lib/avatar'
@@ -15,7 +15,9 @@ import FileTree from '../FileTree'
 import DiffView from '../DiffView'
 import BlameView from '../BlameView'
 import ThemeToggle from '../ThemeToggle'
-import { laneX, edgeY, edgePath, ROW_HEIGHT } from './graph-geometry'
+import { useVirtualRows } from '../../lib/use-virtual-rows'
+import GraphLayer from './GraphLayer'
+import { ROW_HEIGHT } from './graph-geometry'
 import type { RepositoryViewContentProps } from './types'
 
 const TABS = ['Graph', 'Files', 'Blame']
@@ -49,7 +51,9 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
     pushMutation,
     isLoadingLog,
     logData,
-    graphCommits,
+    hasMoreCommits,
+    isFetchingMoreCommits,
+    loadMoreCommits,
     graphLayout,
     graphWidth,
     selectedCommit,
@@ -66,6 +70,18 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
     unstageMutation,
     userConfig
   } = props
+
+  // Only the commit rows on screen (plus overscan) are rendered.
+  const commits: any[] = useMemo(() => logData?.all || [], [logData])
+  const selectedRow = useMemo(
+    () => (selectedCommit ? commits.findIndex((c) => c.hash === selectedCommit) : -1),
+    [commits, selectedCommit]
+  )
+  const { scrollRef, rowsRef, onScroll, first, last } = useVirtualRows({
+    rowCount: commits.length,
+    rowHeight: ROW_HEIGHT,
+    onNearEnd: hasMoreCommits ? loadMoreCommits : undefined
+  })
 
   return (
     <div
@@ -257,7 +273,7 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
                   </div>
                 </div>
               ) : (
-                <div className="h-full overflow-y-auto">
+                <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto">
                   <table className="w-full border-collapse text-left text-xs">
                     <thead
                       className="sticky top-0 z-10"
@@ -286,47 +302,24 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
                       <tr>
                         <td colSpan={5} className="p-0">
                           <div
+                            ref={rowsRef}
                             className="relative"
-                            style={{ height: graphCommits.length * ROW_HEIGHT }}
+                            style={{ height: commits.length * ROW_HEIGHT }}
                           >
-                            <svg
+                            <GraphLayer
+                              layout={graphLayout}
+                              first={first}
+                              last={last}
                               width={graphWidth}
-                              height={graphCommits.length * ROW_HEIGHT}
-                              className="absolute top-0 left-0 pointer-events-none"
+                              rowCount={commits.length}
+                              selectedRow={selectedRow}
+                              strokeWidth={2.5}
+                              nodeStroke="#0d0221"
                               style={{ filter: 'drop-shadow(0 0 3px rgba(0,240,255,0.5))' }}
-                            >
-                              {graphLayout.edges.map((e, i) => (
-                                <path
-                                  key={i}
-                                  d={edgePath(
-                                    laneX(e.fromCol),
-                                    edgeY(e.row, e.fromEdge),
-                                    laneX(e.toCol),
-                                    edgeY(e.row, e.toEdge)
-                                  )}
-                                  stroke={e.color}
-                                  strokeWidth={2.5}
-                                  fill="none"
-                                />
-                              ))}
-                              {graphLayout.nodes.map((n) => {
-                                const commit = logData?.all?.[n.row]
-                                const isSelected = !!commit && selectedCommit === commit.hash
-                                return (
-                                  <circle
-                                    key={n.row}
-                                    cx={laneX(n.col)}
-                                    cy={edgeY(n.row, 'center')}
-                                    r={isSelected ? 5.5 : 4}
-                                    fill={n.color}
-                                    stroke="#0d0221"
-                                    strokeWidth={2.5}
-                                  />
-                                )
-                              })}
-                            </svg>
+                            />
 
-                            {logData?.all?.map((commit: any, i: number) => {
+                            {commits.slice(first, last + 1).map((commit: any, offset: number) => {
+                              const i = first + offset
                               const isSelected = selectedCommit === commit.hash
                               const commitDate = commit.date
                                 ? new Date(commit.date).toLocaleDateString('en-US', {
@@ -385,6 +378,12 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
                       </tr>
                     </tbody>
                   </table>
+                  {isFetchingMoreCommits && (
+                    <div className="flex items-center justify-center gap-2 py-3 text-xs text-[#ac878f]">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00f0ff]" />
+                      Loading more commits...
+                    </div>
+                  )}
                 </div>
               ))}
 

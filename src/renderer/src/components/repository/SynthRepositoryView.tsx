@@ -6,7 +6,7 @@
 // didn't cover, and they still read fine inside the retro shell.
 
 import React, { useMemo } from 'react'
-import { Terminal, Plus, Loader2, Settings, Save } from 'lucide-react'
+import { Terminal, Plus, Loader2, Settings, Save, Undo2, Redo2 } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { initialsFor, avatarColorFor } from '../../lib/avatar'
 import { IS_MAC, DRAG_REGION, NO_DRAG } from '../../lib/platform'
@@ -60,6 +60,7 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
     pullMutation,
     pushMutation,
     stashSaveMutation,
+    undoRedo,
     isLoadingLog,
     logData,
     search,
@@ -149,6 +150,7 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
             <button
               onClick={() => pullMutation.mutate()}
               disabled={pullMutation.isPending}
+              title="Pull (can’t be undone)"
               className="flex items-center gap-1.5 rounded border border-[#00f0ff]/40 bg-[#211536] px-3 py-1 text-xs text-[#d3fbff] transition-all hover:bg-[#302445] disabled:opacity-60"
             >
               {pullMutation.isPending ? (
@@ -161,6 +163,7 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
             <button
               onClick={() => pushMutation.mutate()}
               disabled={pushMutation.isPending}
+              title="Push (can’t be undone)"
               className="flex items-center gap-1.5 rounded border border-[#ff007f]/40 bg-[#211536] px-3 py-1 text-xs text-[#ffd9e1] transition-all hover:bg-[#302445] disabled:opacity-60"
             >
               {pushMutation.isPending ? (
@@ -171,6 +174,27 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
               Push
             </button>
             <StashButton synth stashSaveMutation={stashSaveMutation} />
+            {/* Spans carry the tooltip — disabled buttons don't get hover events */}
+            <span title={undoRedo.undoTitle}>
+              <button
+                onClick={undoRedo.undo}
+                disabled={!undoRedo.canUndo}
+                aria-label={undoRedo.undoTitle}
+                className="flex h-full items-center rounded border border-[#00f0ff]/40 bg-[#211536] px-2 py-1 text-[#00f0ff] transition-all hover:bg-[#302445] disabled:opacity-40"
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+              </button>
+            </span>
+            <span title={undoRedo.redoTitle}>
+              <button
+                onClick={undoRedo.redo}
+                disabled={!undoRedo.canRedo}
+                aria-label={undoRedo.redoTitle}
+                className="flex h-full items-center rounded border border-[#00f0ff]/40 bg-[#211536] px-2 py-1 text-[#00f0ff] transition-all hover:bg-[#302445] disabled:opacity-40"
+              >
+                <Redo2 className="h-3.5 w-3.5" />
+              </button>
+            </span>
             <button
               onClick={() => setShowBranchManager(true)}
               className="flex items-center gap-1.5 rounded bg-gradient-to-r from-[#ff007f] to-[#ba005b] px-3 py-1 text-xs font-bold text-white shadow-lg shadow-[#ff007f]/30 transition-all hover:brightness-125"

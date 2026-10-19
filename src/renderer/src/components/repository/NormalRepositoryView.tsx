@@ -12,7 +12,9 @@ import {
   Plus,
   Check,
   Loader2,
-  Server
+  Server,
+  Undo2,
+  Redo2
 } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { initialsFor, avatarColorFor } from '../../lib/avatar'
@@ -151,6 +153,7 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
     pullMutation,
     pushMutation,
     stashSaveMutation,
+    undoRedo,
     isLoadingLog,
     logData,
     search,
@@ -235,6 +238,7 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
               className={cn('gap-2 px-2.5 hover:bg-slate-800', NO_DRAG)}
               onClick={() => pullMutation.mutate()}
               disabled={pullMutation.isPending}
+              title="Pull (can’t be undone)"
             >
               {pullMutation.isPending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -249,6 +253,7 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
               className={cn('gap-2 px-2.5 hover:bg-slate-800', NO_DRAG)}
               onClick={() => pushMutation.mutate()}
               disabled={pushMutation.isPending}
+              title="Push (can’t be undone)"
             >
               {pushMutation.isPending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -258,6 +263,31 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
               Push
             </Button>
             <StashButton synth={false} stashSaveMutation={stashSaveMutation} className={NO_DRAG} />
+            {/* Spans carry the tooltip — disabled buttons don't get hover events */}
+            <span title={undoRedo.undoTitle} className={NO_DRAG}>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="hover:bg-slate-800"
+                onClick={undoRedo.undo}
+                disabled={!undoRedo.canUndo}
+                aria-label={undoRedo.undoTitle}
+              >
+                <Undo2 className="h-4 w-4" />
+              </Button>
+            </span>
+            <span title={undoRedo.redoTitle} className={NO_DRAG}>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="hover:bg-slate-800"
+                onClick={undoRedo.redo}
+                disabled={!undoRedo.canRedo}
+                aria-label={undoRedo.redoTitle}
+              >
+                <Redo2 className="h-4 w-4" />
+              </Button>
+            </span>
             <Button
               size="sm"
               className={cn(

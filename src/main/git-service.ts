@@ -47,6 +47,7 @@ export interface MergeOptions {
   ffOnly?: boolean
   noFf?: boolean
 }
+import { UndoHistory } from './undo-history'
 
 export interface DirEntry {
   name: string
@@ -80,6 +81,8 @@ export class Repository {
   /** Set for repos in a Coder workspace; every git call then runs over ssh. */
   private workspace: string | null
   private gitBinary: string
+  /** Session-only undo/redo of operations performed through this Repository. */
+  public history!: UndoHistory
 
   constructor(location: RepoLocation, bundledGitPath?: string) {
     this.path = location.path
@@ -106,6 +109,7 @@ export class Repository {
         GOT_REMOTE_CWD: location.path
       }
       this.git = simpleGit(this.gitOptions).env(this.gitEnv)
+      this.history = new UndoHistory(this.git)
       return
     }
 
@@ -129,6 +133,7 @@ export class Repository {
       GIT_EDITOR: 'true'
     }
     this.git = simpleGit(this.gitOptions).env(this.gitEnv)
+    this.history = new UndoHistory(this.git)
   }
 
   async status(): Promise<StatusResult> {
@@ -199,10 +204,12 @@ export class Repository {
   }
 
   async commit(message: string, files?: string[]): Promise<any> {
-    if (files && files.length > 0) {
-      await this.git.add(files)
-    }
-    return this.git.commit(message)
+    return this.history.trackCommit(async () => {
+      if (files && files.length > 0) {
+        await this.git.add(files)
+      }
+      return this.git.commit(message)
+    })
   }
 
   /** `git fetch --all --prune`. Concurrent callers (the background timer and
@@ -238,7 +245,7 @@ export class Repository {
   }
 
   async checkout(branch: string): Promise<any> {
-    return this.git.checkout(branch)
+    return this.history.trackCheckout(() => this.git.checkout(branch))
   }
 
   async branchesLocal(): Promise<any> {
@@ -324,7 +331,7 @@ export class Repository {
   }
 
   async createBranch(name: string): Promise<any> {
-    return this.git.checkoutLocalBranch(name)
+    return this.history.trackCreateBranch(name, () => this.git.checkoutLocalBranch(name))
   }
 
   async getUserConfig(): Promise<{ name: string; email: string }> {

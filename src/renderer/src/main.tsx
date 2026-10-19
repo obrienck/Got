@@ -1,5 +1,5 @@
 // src/renderer/src/main.tsx
-// Entry point: wraps app with QueryClientProvider + RepoProvider
+// Entry point: wraps app with QueryClientProvider + RepoProvider, plus the toast host
 
 import './assets/main.css'
 

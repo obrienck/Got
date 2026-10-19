@@ -84,6 +84,7 @@ export default function BranchManagerScreen({
     queryClient.invalidateQueries({ queryKey: ['log', repoPath] })
     queryClient.invalidateQueries({ queryKey: ['branchesLocal', repoPath] })
     queryClient.invalidateQueries({ queryKey: ['branchesRemote', repoPath] })
+    queryClient.invalidateQueries({ queryKey: ['undoState', repoPath] })
   }
 
   const { data: statusData } = useQuery({

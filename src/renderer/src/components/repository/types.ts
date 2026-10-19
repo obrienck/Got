@@ -11,6 +11,7 @@ import type { GraphOperations } from '../../hooks/useGraphOperations'
 import type { CommitSearch } from '../../lib/use-commit-search'
 import type { StashSaveInput } from '../../hooks/useStashActions'
 import type { ChangesTarget } from '../ChangesView'
+import type { UndoRedoControls } from '../../hooks/useUndoRedo'
 
 export interface RepositoryViewContentProps {
   repoPath: string
@@ -52,6 +53,9 @@ export interface RepositoryViewContentProps {
   isFetching: boolean
   pullMutation: UseMutationResult<unknown, Error, void>
   pushMutation: UseMutationResult<unknown, Error, void>
+
+  // Undo/redo of Got's own operations
+  undoRedo: UndoRedoControls
 
   // Stash
   stashSaveMutation: UseMutationResult<string, Error, StashSaveInput>

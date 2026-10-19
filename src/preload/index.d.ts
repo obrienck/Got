@@ -7,6 +7,7 @@ interface StashApplyResult {
   ok: boolean
   conflicts: string[]
 }
+import type { UndoResult, UndoState } from '../shared/undo'
 
 declare global {
   interface Window {
@@ -116,6 +117,10 @@ declare global {
         callback: (event: { repoPath: string; status: boolean; refs: boolean }) => void
       ) => () => void
       onRepoWatchFailed: (callback: (event: { repoPath: string }) => void) => () => void
+      // Undo/redo of operations Got performed this session (push/pull/fetch aren't undoable)
+      undoState: (repoPath: string) => Promise<UndoState>
+      undo: (repoPath: string) => Promise<UndoResult>
+      redo: (repoPath: string) => Promise<UndoResult>
       onProgress: (callback: (progress: any) => void) => void
     }
   }

@@ -25,6 +25,7 @@ import GraphOperationOverlays from './GraphOperationOverlays'
 import { parseRefs } from '../../lib/graph-operations'
 import GraphSearchBar from './GraphSearchBar'
 import StashButton from '../StashButton'
+import RemoteCheckoutNotice from '../RemoteCheckoutNotice'
 import { ROW_HEIGHT } from './graph-geometry'
 import type { RepositoryViewContentProps } from './types'
 
@@ -54,6 +55,8 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
     branches,
     branchColors,
     checkoutMutation,
+    remoteOnlyBranches,
+    remoteCheckout,
     setShowBranchManager,
     fetchNow,
     isFetching,
@@ -281,6 +284,39 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
                 })}
               </div>
             </div>
+
+            {/* Remote-only branches — clicking creates a local tracking branch */}
+            {(remoteOnlyBranches.length > 0 || remoteCheckout.notice) && (
+              <div className="mt-6 border-t border-[#ff007f]/30 pt-4">
+                <span className="mb-2 block px-2 text-[10px] font-bold uppercase tracking-widest text-[#00f0ff] neon-text-cyan">
+                  REMOTE BRANCHES
+                </span>
+                <RemoteCheckoutNotice remoteCheckout={remoteCheckout} synth />
+                <div className="flex flex-col gap-1.5">
+                  {remoteOnlyBranches.map((branch) => (
+                    <button
+                      key={branch}
+                      disabled={remoteCheckout.checkoutMutation.isPending}
+                      onClick={() => remoteCheckout.checkoutMutation.mutate(branch)}
+                      title={`Check out ${branch} as a local tracking branch`}
+                      className="group flex items-center justify-between rounded px-2 py-1.5 text-xs text-[#ac878f] transition-colors hover:bg-[#26193a] hover:text-[#00f0ff] disabled:cursor-wait"
+                    >
+                      <span className="flex items-center gap-1.5 truncate">
+                        <span className="text-[#5c3f46]">☁</span> {branch}
+                      </span>
+                      {remoteCheckout.checkoutMutation.isPending &&
+                      remoteCheckout.checkoutMutation.variables === branch ? (
+                        <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
+                      ) : (
+                        <span className="hidden text-[9px] uppercase group-hover:block">
+                          checkout
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </aside>
 

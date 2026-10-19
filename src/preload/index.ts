@@ -38,6 +38,8 @@ export const gitAPI = {
     ipcRenderer.invoke('git:commit', repoPath, message, files),
   checkout: (repoPath: string, branch: string) =>
     ipcRenderer.invoke('git:checkout', repoPath, branch),
+  checkoutRemoteBranch: (repoPath: string, remoteRef: string) =>
+    ipcRenderer.invoke('git:checkoutRemoteBranch', repoPath, remoteRef),
   branchesLocal: (repoPath: string) => ipcRenderer.invoke('git:branchesLocal', repoPath),
   branchesRemote: (repoPath: string) => ipcRenderer.invoke('git:branchesRemote', repoPath),
   tags: (repoPath: string) => ipcRenderer.invoke('git:tags', repoPath),

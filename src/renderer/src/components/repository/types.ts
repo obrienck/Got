@@ -12,6 +12,7 @@ import type { CommitSearch } from '../../lib/use-commit-search'
 import type { StashSaveInput } from '../../hooks/useStashActions'
 import type { ChangesTarget } from '../ChangesView'
 import type { UndoRedoControls } from '../../hooks/useUndoRedo'
+import type { RemoteCheckout } from '../../hooks/useRemoteCheckout'
 
 export interface RepositoryViewContentProps {
   repoPath: string
@@ -46,6 +47,9 @@ export interface RepositoryViewContentProps {
   branches: string[]
   branchColors: Record<string, string>
   checkoutMutation: UseMutationResult<unknown, Error, string>
+  // Remote branches with no local branch of the same name ("origin/foo")
+  remoteOnlyBranches: string[]
+  remoteCheckout: RemoteCheckout
   setShowBranchManager: (show: boolean) => void
 
   // Fetch/pull/push

@@ -2,12 +2,13 @@ import { ElectronAPI } from '@electron-toolkit/preload'
 import type { CoderWorkspace } from '../shared/coder-workspace'
 import type { OperationResult, OperationState } from '../shared/operation-state'
 import type { CommitSearchField } from '../shared/commit-search'
+import type { UndoResult, UndoState } from '../shared/undo'
+import type { RemoteCheckoutResult } from '../shared/remote-branch'
 
 interface StashApplyResult {
   ok: boolean
   conflicts: string[]
 }
-import type { UndoResult, UndoState } from '../shared/undo'
 
 declare global {
   interface Window {
@@ -51,6 +52,8 @@ declare global {
       unstage: (repoPath: string, files: string[]) => Promise<any>
       commit: (repoPath: string, message: string, files?: string[]) => Promise<any>
       checkout: (repoPath: string, branch: string) => Promise<any>
+      // "origin/foo" → local "foo" tracking it; see Repository.checkoutRemoteBranch
+      checkoutRemoteBranch: (repoPath: string, remoteRef: string) => Promise<RemoteCheckoutResult>
       branchesLocal: (repoPath: string) => Promise<any>
       branchesRemote: (repoPath: string) => Promise<any>
       tags: (repoPath: string) => Promise<any>

@@ -26,6 +26,8 @@ import type { RepositoryViewContentProps } from '../src/components/repository/ty
 import { useGraphOperations } from '../src/hooks/useGraphOperations'
 import { useStashActions } from '../src/hooks/useStashActions'
 import type { ChangesTarget } from '../src/components/ChangesView'
+import { useRemoteCheckout } from '../src/hooks/useRemoteCheckout'
+import { remoteOnlyBranches } from '../../shared/remote-branch'
 
 interface RepositoryViewProps {
   repoPath: string
@@ -109,6 +111,11 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     queryFn: () => window.gitAPI.branchesLocal(repoPath)
   })
 
+  const { data: remoteBranches } = useQuery({
+    queryKey: ['branchesRemote', repoPath],
+    queryFn: () => window.gitAPI.branchesRemote(repoPath)
+  })
+
   // --- Files tab: diff for whichever commit is selected in the Graph tab ---
 
   const { data: filesTabRawDiff, isLoading: isLoadingFilesTabDiff } = useQuery({
@@ -177,6 +184,7 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     // A pull can stop on conflicts and leave a merge/rebase in progress
     queryClient.invalidateQueries({ queryKey: ['operationState', repoPath] })
     queryClient.invalidateQueries({ queryKey: ['undoState', repoPath] })
+    queryClient.invalidateQueries({ queryKey: ['branchesRemote', repoPath] })
   }
 
   const stageMutation = useMutation({
@@ -205,6 +213,8 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     mutationFn: (branch: string) => window.gitAPI.checkout(repoPath, branch),
     onSuccess: invalidateQueries
   })
+
+  const remoteCheckout = useRemoteCheckout(repoPath, invalidateQueries)
 
   const pullMutation = useMutation({
     mutationFn: () => window.gitAPI.pull(repoPath),
@@ -242,6 +252,7 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
   }
 
   const branches: string[] = localBranches?.all || []
+  const remoteOnly = remoteOnlyBranches(remoteBranches?.all || [], branches)
 
   const operations = useGraphOperations({
     repoPath,
@@ -344,6 +355,8 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     branches,
     branchColors,
     checkoutMutation,
+    remoteOnlyBranches: remoteOnly,
+    remoteCheckout,
     setShowBranchManager,
     fetchNow,
     isFetching,

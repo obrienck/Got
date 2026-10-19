@@ -20,6 +20,7 @@ import NormalRepositoryView from '../src/components/repository/NormalRepositoryV
 import SynthRepositoryView from '../src/components/repository/SynthRepositoryView'
 import { GRAPH_COLORS } from '../src/components/repository/graph-geometry'
 import type { RepositoryViewContentProps } from '../src/components/repository/types'
+import { useGraphOperations } from '../src/hooks/useGraphOperations'
 
 interface RepositoryViewProps {
   repoPath: string
@@ -135,6 +136,8 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     queryClient.invalidateQueries({ queryKey: ['status', repoPath] })
     queryClient.invalidateQueries({ queryKey: ['log', repoPath] })
     queryClient.invalidateQueries({ queryKey: ['branchesLocal', repoPath] })
+    // A pull can stop on conflicts and leave a merge/rebase in progress
+    queryClient.invalidateQueries({ queryKey: ['operationState', repoPath] })
   }
 
   const stageMutation = useMutation({
@@ -193,6 +196,13 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
   })
 
   const branches: string[] = localBranches?.all || []
+
+  const operations = useGraphOperations({
+    repoPath,
+    currentBranch: statusData && !statusData.detached ? statusData.current || null : null,
+    localBranches: branches,
+    isRemote: !!repoHostLabel(repoPath)
+  })
 
   const branchColors: Record<string, string> = {}
   branches.forEach((b, i) => {
@@ -298,6 +308,7 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     selectedCommit,
     setSelectedCommit,
     setViewingCommitHash,
+    operations,
     filesTabDiff,
     isLoadingFilesTabDiff,
     blameLines,

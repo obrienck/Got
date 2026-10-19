@@ -7,6 +7,7 @@ import type { CommitGraphLayout } from '../../lib/commit-graph'
 import type { DiffFile } from '../../lib/diff-parser'
 import type { BlameLine } from '../../lib/blame-parser'
 import type { AppTheme } from '../../context/ThemeContext'
+import type { GraphOperations } from '../../hooks/useGraphOperations'
 
 export interface RepositoryViewContentProps {
   repoPath: string
@@ -59,6 +60,8 @@ export interface RepositoryViewContentProps {
   selectedCommit: string | null
   setSelectedCommit: (hash: string | null) => void
   setViewingCommitHash: (hash: string | null) => void
+  // Merge/rebase from the graph and the in-progress operation banner
+  operations: GraphOperations
 
   // Files tab
   filesTabDiff: DiffFile[]

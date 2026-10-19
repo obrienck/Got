@@ -17,6 +17,10 @@ import BlameView from '../BlameView'
 import ThemeToggle from '../ThemeToggle'
 import { useVirtualRows } from '../../lib/use-virtual-rows'
 import GraphLayer from './GraphLayer'
+import GraphRefChips from './GraphRefChips'
+import OperationBanner from './OperationBanner'
+import GraphOperationOverlays from './GraphOperationOverlays'
+import { parseRefs } from '../../lib/graph-operations'
 import { ROW_HEIGHT } from './graph-geometry'
 import type { RepositoryViewContentProps } from './types'
 
@@ -59,6 +63,7 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
     selectedCommit,
     setSelectedCommit,
     setViewingCommitHash,
+    operations,
     filesTabDiff,
     isLoadingFilesTabDiff,
     blameLines,
@@ -167,6 +172,8 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
           </button>
         </div>
       </div>
+
+      <OperationBanner operations={operations} skin="synth" />
 
       {/* Main Content Area */}
       <div className="flex flex-1 overflow-hidden">
@@ -334,21 +341,41 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
                                   key={commit.hash}
                                   onClick={() => setSelectedCommit(commit.hash)}
                                   onDoubleClick={() => setViewingCommitHash(commit.hash)}
-                                  title="Double-click to view commit details"
+                                  onContextMenu={(e) => {
+                                    setSelectedCommit(commit.hash)
+                                    operations.openContextMenu(e, {
+                                      kind: 'commit',
+                                      hash: commit.hash,
+                                      refs: parseRefs(commit.refs, operations.localBranches)
+                                    })
+                                  }}
+                                  onDragOver={(e) => operations.dragOverTarget(e, commit.hash)}
+                                  onDrop={(e) =>
+                                    operations.dropOnTarget(e, {
+                                      kind: 'commit',
+                                      hash: commit.hash,
+                                      refs: parseRefs(commit.refs, operations.localBranches)
+                                    })
+                                  }
+                                  title="Double-click to view commit details · right-click to merge or rebase"
                                   style={{ height: ROW_HEIGHT, top: i * ROW_HEIGHT }}
                                   className={cn(
                                     'absolute left-0 right-0 flex items-center border-b border-[#3c2e50]/70 cursor-pointer transition-colors',
-                                    isSelected ? 'bg-[#ff007f]/10' : 'hover:bg-[#ff007f]/5'
+                                    operations.dropHover === commit.hash
+                                      ? 'bg-[#00f0ff]/15 outline outline-1 outline-[#00f0ff]/70'
+                                      : isSelected
+                                        ? 'bg-[#ff007f]/10'
+                                        : 'hover:bg-[#ff007f]/5'
                                   )}
                                 >
                                   <div style={{ width: graphWidth }} className="shrink-0 h-full" />
                                   <div className="min-w-0 flex-1 px-4">
                                     <div className="flex min-w-0 items-center gap-2">
-                                      {commit.refs && (
-                                        <span className="shrink-0 truncate rounded border border-[#ff007f]/70 bg-[#ff007f]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#ff007f]">
-                                          {commit.refs.replace('HEAD -> ', '')}
-                                        </span>
-                                      )}
+                                      <GraphRefChips
+                                        decoration={commit.refs}
+                                        operations={operations}
+                                        skin="synth"
+                                      />
                                       <span
                                         className={cn(
                                           'min-w-0 flex-1 truncate',
@@ -594,6 +621,7 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
           )}
         </aside>
       </div>
+      <GraphOperationOverlays operations={operations} skin="synth" />
     </div>
   )
 }

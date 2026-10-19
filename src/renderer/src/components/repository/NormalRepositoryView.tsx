@@ -20,6 +20,7 @@ import { getStatusInfo } from '../../lib/file-status'
 import FileTree from '../FileTree'
 import DiffView from '../DiffView'
 import BlameView from '../BlameView'
+import ChangesView from '../ChangesView'
 import ThemeToggle from '../ThemeToggle'
 import gotLogo from '../../assets/got-logo-transparent.png'
 import { laneX, edgeY, edgePath, ROW_HEIGHT } from './graph-geometry'
@@ -149,6 +150,9 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
     isLoadingFilesTabDiff,
     blameLines,
     isLoadingBlame,
+    changesTarget,
+    setChangesTarget,
+    openChanges,
     isLoadingStatus,
     stagedFiles,
     allUnstaged,
@@ -314,7 +318,7 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
         <div className="flex flex-1 flex-col overflow-hidden bg-[#0f0f12]">
           {/* Tabs */}
           <div className="flex h-12 w-full shrink-0 border-b border-[#2d2d35] px-4 font-medium text-sm z-10">
-            {['Graph', 'Files', 'Blame'].map((tab) => (
+            {['Graph', 'Files', 'Blame', 'Changes'].map((tab) => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
@@ -490,6 +494,17 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
                 />
               </ScrollArea>
             )}
+
+            {activeTab === 'Changes' && (
+              <ScrollArea className="h-full">
+                <ChangesView
+                  repoPath={repoPath}
+                  target={changesTarget}
+                  statusEntry={changesTarget ? statusByPath[changesTarget.path] : undefined}
+                  onTargetChange={setChangesTarget}
+                />
+              </ScrollArea>
+            )}
           </div>
         </div>
 
@@ -522,13 +537,20 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
                 <div className="flex flex-col gap-1">
                   {stagedFiles.map((f: any) => {
                     const info = getStatusInfo(' ', f.index)
+                    const isOpen = changesTarget?.path === f.path && changesTarget?.staged === true
                     return (
                       <div
                         key={f.path}
-                        className="group flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] hover:bg-white/5 transition-colors cursor-pointer text-slate-300"
+                        onClick={() => openChanges(f.path, true)}
+                        title="Click to review staged changes by hunk or line"
+                        className={cn(
+                          'group flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] hover:bg-white/5 transition-colors cursor-pointer text-slate-300',
+                          isOpen && activeTab === 'Changes' && 'bg-indigo-500/15'
+                        )}
                       >
                         <Checkbox
                           checked
+                          onClick={(e) => e.stopPropagation()}
                           onChange={() => unstageMutation.mutate([f.path])}
                           title="Click to unstage"
                         />
@@ -575,12 +597,19 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
                 <div className="flex flex-col gap-1">
                   {allUnstaged.map((f: any) => {
                     const info = getStatusInfo(f.working_dir, f.index)
+                    const isOpen = changesTarget?.path === f.path && changesTarget?.staged === false
                     return (
                       <div
                         key={f.path}
-                        className="group flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] hover:bg-white/5 transition-colors cursor-pointer text-slate-300"
+                        onClick={() => openChanges(f.path, false)}
+                        title="Click to review changes by hunk or line"
+                        className={cn(
+                          'group flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] hover:bg-white/5 transition-colors cursor-pointer text-slate-300',
+                          isOpen && activeTab === 'Changes' && 'bg-indigo-500/15'
+                        )}
                       >
                         <Checkbox
+                          onClick={(e) => e.stopPropagation()}
                           onChange={() => stageMutation.mutate([f.path])}
                           title="Click to stage"
                         />

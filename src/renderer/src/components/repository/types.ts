@@ -7,6 +7,7 @@ import type { CommitGraphLayout, GraphCommit } from '../../lib/commit-graph'
 import type { DiffFile } from '../../lib/diff-parser'
 import type { BlameLine } from '../../lib/blame-parser'
 import type { AppTheme } from '../../context/ThemeContext'
+import type { ChangesTarget } from '../ChangesView'
 
 export interface RepositoryViewContentProps {
   repoPath: string
@@ -64,6 +65,12 @@ export interface RepositoryViewContentProps {
   // Blame tab
   blameLines: BlameLine[]
   isLoadingBlame: boolean
+
+  // Changes tab — one file's uncommitted diff, staged by hunk/line
+  changesTarget: ChangesTarget | null
+  setChangesTarget: (target: ChangesTarget) => void
+  /** Opens a file from the Staged/Unstaged lists in the Changes tab. */
+  openChanges: (path: string, staged: boolean) => void
 
   // Staged/unstaged panel
   isLoadingStatus: boolean

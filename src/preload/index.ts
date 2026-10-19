@@ -48,6 +48,16 @@ export const gitAPI = {
     ipcRenderer.invoke('git:listDirectory', repoPath, relativePath),
   getFileBlame: (repoPath: string, filePath: string) =>
     ipcRenderer.invoke('git:getFileBlame', repoPath, filePath),
+  getFileDiff: (
+    repoPath: string,
+    filePath: string,
+    options?: { staged?: boolean; untracked?: boolean }
+  ) => ipcRenderer.invoke('git:getFileDiff', repoPath, filePath, options),
+  applyPatch: (
+    repoPath: string,
+    patch: string,
+    options?: { cached?: boolean; reverse?: boolean }
+  ) => ipcRenderer.invoke('git:applyPatch', repoPath, patch, options),
   pull: (repoPath: string) => ipcRenderer.invoke('git:pull', repoPath),
   push: (repoPath: string) => ipcRenderer.invoke('git:push', repoPath),
   onProgress: (callback: (progress: any) => void) => {

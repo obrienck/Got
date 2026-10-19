@@ -55,6 +55,17 @@ declare global {
         Array<{ name: string; path: string; isDirectory: boolean; isIgnored: boolean }>
       >
       getFileBlame: (repoPath: string, filePath: string) => Promise<string>
+      // Hunk/line staging — raw diff for one file, and `git apply` of a patch on stdin
+      getFileDiff: (
+        repoPath: string,
+        filePath: string,
+        options?: { staged?: boolean; untracked?: boolean }
+      ) => Promise<string>
+      applyPatch: (
+        repoPath: string,
+        patch: string,
+        options?: { cached?: boolean; reverse?: boolean }
+      ) => Promise<void>
       pull: (repoPath: string) => Promise<any>
       push: (repoPath: string) => Promise<any>
       onProgress: (callback: (progress: any) => void) => void

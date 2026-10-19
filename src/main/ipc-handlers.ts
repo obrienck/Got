@@ -287,6 +287,30 @@ export function setupIpcHandlers(): void {
     return repoManager.getRepo(repoPath).getFileBlame(filePath)
   })
 
+  ipcMain.handle(
+    'git:getFileDiff',
+    async (
+      _,
+      repoPath: string,
+      filePath: string,
+      options?: { staged?: boolean; untracked?: boolean }
+    ) => {
+      return repoManager.getRepo(repoPath).getFileDiff(filePath, options)
+    }
+  )
+
+  ipcMain.handle(
+    'git:applyPatch',
+    async (
+      _,
+      repoPath: string,
+      patch: string,
+      options?: { cached?: boolean; reverse?: boolean }
+    ) => {
+      return repoManager.getRepo(repoPath).applyPatch(patch, options)
+    }
+  )
+
   ipcMain.handle('git:pull', async (_, repoPath: string) => {
     const result = await repoManager.getRepo(repoPath).pull()
     return toPlain(result)

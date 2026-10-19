@@ -20,6 +20,7 @@ import NormalRepositoryView from '../src/components/repository/NormalRepositoryV
 import SynthRepositoryView from '../src/components/repository/SynthRepositoryView'
 import { GRAPH_COLORS } from '../src/components/repository/graph-geometry'
 import type { RepositoryViewContentProps } from '../src/components/repository/types'
+import type { ChangesTarget } from '../src/components/ChangesView'
 
 interface RepositoryViewProps {
   repoPath: string
@@ -38,6 +39,7 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null)
   const [viewingCommitHash, setViewingCommitHash] = useState<string | null>(null)
   const [showBranchManager, setShowBranchManager] = useState(false)
+  const [changesTarget, setChangesTarget] = useState<ChangesTarget | null>(null)
 
   // --- TanStack Queries (REAL data from window.gitAPI) ---
 
@@ -165,6 +167,11 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     statusByPath[f.path] = { workingDir: f.working_dir, index: f.index }
   })
 
+  const openChanges = (path: string, staged: boolean): void => {
+    setChangesTarget({ path, staged })
+    setActiveTab('Changes')
+  }
+
   const branches: string[] = localBranches?.all || []
 
   const branchColors: Record<string, string> = {}
@@ -273,6 +280,9 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     isLoadingFilesTabDiff,
     blameLines,
     isLoadingBlame,
+    changesTarget,
+    setChangesTarget,
+    openChanges,
     isLoadingStatus,
     stagedFiles,
     allUnstaged,

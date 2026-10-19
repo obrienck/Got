@@ -14,11 +14,12 @@ import { getStatusInfo } from '../../lib/file-status'
 import FileTree from '../FileTree'
 import DiffView from '../DiffView'
 import BlameView from '../BlameView'
+import ChangesView from '../ChangesView'
 import ThemeToggle from '../ThemeToggle'
 import { laneX, edgeY, edgePath, ROW_HEIGHT } from './graph-geometry'
 import type { RepositoryViewContentProps } from './types'
 
-const TABS = ['Graph', 'Files', 'Blame']
+const TABS = ['Graph', 'Files', 'Blame', 'Changes']
 
 export default function SynthRepositoryView(props: RepositoryViewContentProps): React.JSX.Element {
   const {
@@ -59,6 +60,9 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
     isLoadingFilesTabDiff,
     blameLines,
     isLoadingBlame,
+    changesTarget,
+    setChangesTarget,
+    openChanges,
     isLoadingStatus,
     stagedFiles,
     allUnstaged,
@@ -411,6 +415,17 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
                 />
               </div>
             )}
+
+            {activeTab === 'Changes' && (
+              <div className="h-full overflow-y-auto">
+                <ChangesView
+                  repoPath={repoPath}
+                  target={changesTarget}
+                  statusEntry={changesTarget ? statusByPath[changesTarget.path] : undefined}
+                  onTargetChange={setChangesTarget}
+                />
+              </div>
+            )}
           </div>
         </section>
 
@@ -459,13 +474,20 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
                 <div className="space-y-2">
                   {allUnstaged.map((f: any) => {
                     const info = getStatusInfo(f.working_dir, f.index)
+                    const isOpen = changesTarget?.path === f.path && changesTarget?.staged === false
                     return (
                       <div
                         key={f.path}
-                        className="group flex items-center rounded p-1 text-xs hover:bg-[#26193a]"
+                        onClick={() => openChanges(f.path, false)}
+                        title="Click to review changes by hunk or line"
+                        className={cn(
+                          'group flex cursor-pointer items-center rounded p-1 text-xs hover:bg-[#26193a]',
+                          isOpen && activeTab === 'Changes' && 'bg-[#26193a]'
+                        )}
                       >
                         <input
                           type="checkbox"
+                          onClick={(e) => e.stopPropagation()}
                           onChange={() => stageMutation.mutate([f.path])}
                           title="Click to stage"
                           className="mr-3 h-3.5 w-3.5 rounded border-[#00f0ff] bg-[#140727] text-[#00f0ff] focus:ring-[#00f0ff]"
@@ -504,14 +526,21 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
                 <div className="space-y-2">
                   {stagedFiles.map((f: any) => {
                     const info = getStatusInfo(' ', f.index)
+                    const isOpen = changesTarget?.path === f.path && changesTarget?.staged === true
                     return (
                       <div
                         key={f.path}
-                        className="group flex items-center rounded p-1 text-xs hover:bg-[#26193a]"
+                        onClick={() => openChanges(f.path, true)}
+                        title="Click to review staged changes by hunk or line"
+                        className={cn(
+                          'group flex cursor-pointer items-center rounded p-1 text-xs hover:bg-[#26193a]',
+                          isOpen && activeTab === 'Changes' && 'bg-[#26193a]'
+                        )}
                       >
                         <input
                           type="checkbox"
                           checked
+                          onClick={(e) => e.stopPropagation()}
                           onChange={() => unstageMutation.mutate([f.path])}
                           title="Click to unstage"
                           className="mr-3 h-3.5 w-3.5 rounded border-[#ff007f] bg-[#140727] text-[#ff007f] focus:ring-[#ff007f]"

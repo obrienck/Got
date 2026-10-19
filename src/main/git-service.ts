@@ -1,4 +1,5 @@
 import { simpleGit, SimpleGit, SimpleGitOptions, StatusResult, LogResult } from 'simple-git'
+import { spawn } from 'child_process'
 import { readdir, readFile, stat } from 'fs/promises'
 import { homedir } from 'os'
 import { join, posix, resolve } from 'path'
@@ -10,7 +11,14 @@ import {
   COMMIT_SEARCH_MAX_QUERY_LENGTH,
   type CommitSearchField
 } from '../shared/commit-search'
-import { runRemote, shellQuote, trackWorkspace } from './ssh'
+import {
+  friendlyCoderError,
+  remoteGitCommand,
+  runRemote,
+  shellQuote,
+  sshCommandArgs,
+  trackWorkspace
+} from './ssh'
 
 // Never let a merge/rebase/continue block on an editor. Passed as `-c` rather
 // than GIT_EDITOR so it also reaches git in Coder workspaces over ssh.
@@ -71,10 +79,12 @@ export class Repository {
   public path: string
   /** Set for repos in a Coder workspace; every git call then runs over ssh. */
   private workspace: string | null
+  private gitBinary: string
 
   constructor(location: RepoLocation, bundledGitPath?: string) {
     this.path = location.path
     this.workspace = location.kind === 'coder' ? location.workspace : null
+    this.gitBinary = bundledGitPath || 'git'
 
     if (location.kind === 'coder') {
       trackWorkspace(location.workspace)
@@ -541,6 +551,82 @@ export class Repository {
       })
     )
     return contents
+  }
+
+  /** Working-tree changes (index → worktree) or staged changes (HEAD → index)
+   *  for one file. Untracked files are diffed against /dev/null so they can be
+   *  staged by hunk like any other new file. Renames are disabled so a staged
+   *  rename shows as a plain add/delete of this path. */
+  async getFileDiff(
+    filePath: string,
+    { staged = false, untracked = false }: { staged?: boolean; untracked?: boolean } = {}
+  ): Promise<string> {
+    // Explicit prefixes override diff.noprefix / diff.mnemonicPrefix configs,
+    // which would otherwise break the a/ b/ paths the patch builder expects.
+    const common = [
+      'diff',
+      '--no-color',
+      '--no-renames',
+      '--no-ext-diff',
+      '--src-prefix=a/',
+      '--dst-prefix=b/'
+    ]
+    if (untracked) {
+      // --no-index exits 1 when the files differ, which is always here
+      return this.runGit([...common, '--no-index', '--', '/dev/null', filePath], {
+        okCodes: [0, 1]
+      })
+    }
+    return this.runGit([...common, ...(staged ? ['--cached'] : []), '--', filePath])
+  }
+
+  /** Applies a patch fed on stdin — so it works the same over ssh, with no
+   *  temp file that the workspace couldn't see. `cached` targets the index,
+   *  `reverse` undoes the patch (unstage / discard). */
+  async applyPatch(
+    patch: string,
+    { cached = false, reverse = false }: { cached?: boolean; reverse?: boolean } = {}
+  ): Promise<void> {
+    const args = ['apply', '--whitespace=nowarn']
+    if (cached) args.push('--cached')
+    if (reverse) args.push('--reverse')
+    args.push('-')
+    await this.runGit(args, { stdin: patch })
+  }
+
+  /** Runs git directly (local) or through ssh (Coder), for the cases
+   *  simple-git can't handle: piping stdin and non-zero success exit codes. */
+  private runGit(
+    args: string[],
+    { stdin, okCodes = [0] }: { stdin?: string; okCodes?: number[] } = {}
+  ): Promise<string> {
+    const child = this.workspace
+      ? spawn('ssh', sshCommandArgs(this.workspace, remoteGitCommand(this.path, args)), {
+          stdio: ['pipe', 'pipe', 'pipe']
+        })
+      : spawn(this.gitBinary, args, {
+          cwd: this.path,
+          env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' },
+          stdio: ['pipe', 'pipe', 'pipe']
+        })
+
+    return new Promise((resolve, reject) => {
+      let stdout = ''
+      let stderr = ''
+      child.stdout.setEncoding('utf8')
+      child.stdout.on('data', (d) => (stdout += d))
+      child.stderr.on('data', (d) => (stderr += d))
+      child.on('error', (err) =>
+        reject(new Error(`Could not run ${this.workspace ? 'ssh' : 'git'}: ${err.message}`))
+      )
+      child.on('close', (code) => {
+        if (code !== null && okCodes.includes(code)) return resolve(stdout)
+        const message = stderr.trim() || `git ${args[0]} exited with code ${code}`
+        reject(new Error(this.workspace ? friendlyCoderError(this.workspace, message) : message))
+      })
+      child.stdin.on('error', () => {}) // surfaced via 'close' instead
+      child.stdin.end(stdin ?? '')
+    })
   }
 }
 

@@ -10,6 +10,7 @@ import type { AppTheme } from '../../context/ThemeContext'
 import type { GraphOperations } from '../../hooks/useGraphOperations'
 import type { CommitSearch } from '../../lib/use-commit-search'
 import type { StashSaveInput } from '../../hooks/useStashActions'
+import type { ChangesTarget } from '../ChangesView'
 
 export interface RepositoryViewContentProps {
   repoPath: string
@@ -80,6 +81,12 @@ export interface RepositoryViewContentProps {
   // Blame tab
   blameLines: BlameLine[]
   isLoadingBlame: boolean
+
+  // Changes tab — one file's uncommitted diff, staged by hunk/line
+  changesTarget: ChangesTarget | null
+  setChangesTarget: (target: ChangesTarget) => void
+  /** Opens a file from the Staged/Unstaged lists in the Changes tab. */
+  openChanges: (path: string, staged: boolean) => void
 
   // Staged/unstaged panel
   isLoadingStatus: boolean

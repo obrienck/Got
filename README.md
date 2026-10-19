@@ -19,8 +19,10 @@ power. Built with Electron, React, TypeScript, and Tailwind CSS.
 
 - **Ancestry-aware commit graph** — branch and merge lines are laid out
   from real parent/child relationships, not guessed from position.
-- **Stage, unstage, and commit** — hunk-free but fast: check files in
-  or out of the next commit and write a summary + description.
+- **Stage, unstage, and commit** — check whole files in or out of the
+  next commit, or click a file to stage, unstage, or discard individual
+  hunks and lines (shift-click selects a range), then write a summary +
+  description.
 - **Branch & remote management** — local/remote branches, tags, and
   stashes in one place; create and check out branches with a click.
 - **Commit details & diff viewer** — full commit metadata plus
@@ -65,6 +67,9 @@ npm install
 
 # Run in dev mode (hot-reloads main, preload, and renderer)
 npm run dev
+
+# Run the unit tests (vitest)
+npm test
 ```
 
 ### Building installers locally

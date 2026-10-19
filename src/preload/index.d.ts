@@ -76,6 +76,17 @@ declare global {
       >
       getFileBlame: (repoPath: string, filePath: string) => Promise<string>
       fetch: (repoPath: string) => Promise<any>
+      // Hunk/line staging — raw diff for one file, and `git apply` of a patch on stdin
+      getFileDiff: (
+        repoPath: string,
+        filePath: string,
+        options?: { staged?: boolean; untracked?: boolean }
+      ) => Promise<string>
+      applyPatch: (
+        repoPath: string,
+        patch: string,
+        options?: { cached?: boolean; reverse?: boolean }
+      ) => Promise<void>
       pull: (repoPath: string) => Promise<any>
       push: (repoPath: string) => Promise<any>
 

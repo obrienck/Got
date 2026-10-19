@@ -24,6 +24,7 @@ import { GRAPH_COLORS } from '../src/components/repository/graph-geometry'
 import type { RepositoryViewContentProps } from '../src/components/repository/types'
 import { useGraphOperations } from '../src/hooks/useGraphOperations'
 import { useStashActions } from '../src/hooks/useStashActions'
+import type { ChangesTarget } from '../src/components/ChangesView'
 
 interface RepositoryViewProps {
   repoPath: string
@@ -45,6 +46,7 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null)
   const [viewingCommitHash, setViewingCommitHash] = useState<string | null>(null)
   const [showBranchManager, setShowBranchManager] = useState(false)
+  const [changesTarget, setChangesTarget] = useState<ChangesTarget | null>(null)
 
   // File watching (local repos) + periodic background fetch
   const { isWatching, fetchNow, isFetching, fetchError, dismissFetchError } =
@@ -231,6 +233,11 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     statusByPath[f.path] = { workingDir: f.working_dir, index: f.index }
   })
 
+  const openChanges = (path: string, staged: boolean): void => {
+    setChangesTarget({ path, staged })
+    setActiveTab('Changes')
+  }
+
   const branches: string[] = localBranches?.all || []
 
   const operations = useGraphOperations({
@@ -358,6 +365,9 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     isLoadingFilesTabDiff,
     blameLines,
     isLoadingBlame,
+    changesTarget,
+    setChangesTarget,
+    openChanges,
     isLoadingStatus,
     stagedFiles,
     allUnstaged,

@@ -59,6 +59,7 @@ declare global {
         Array<{ name: string; path: string; isDirectory: boolean; isIgnored: boolean }>
       >
       getFileBlame: (repoPath: string, filePath: string) => Promise<string>
+      fetch: (repoPath: string) => Promise<any>
       pull: (repoPath: string) => Promise<any>
       push: (repoPath: string) => Promise<any>
 
@@ -80,6 +81,14 @@ declare global {
         repoPath: string,
         filePath: string
       ) => Promise<{ ok: true } | { error: string }>
+      // Change watching — local repos only; watchRepo resolves false for Coder
+      // repos (or if the watcher can't start), meaning "keep polling"
+      watchRepo: (repoPath: string) => Promise<boolean>
+      unwatchRepo: () => Promise<void>
+      onRepoChanged: (
+        callback: (event: { repoPath: string; status: boolean; refs: boolean }) => void
+      ) => () => void
+      onRepoWatchFailed: (callback: (event: { repoPath: string }) => void) => () => void
       onProgress: (callback: (progress: any) => void) => void
     }
   }

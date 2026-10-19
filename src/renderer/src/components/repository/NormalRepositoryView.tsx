@@ -7,6 +7,7 @@ import {
   GitPullRequest,
   ArrowDownToLine,
   ArrowUpToLine,
+  RefreshCw,
   Settings,
   Plus,
   Check,
@@ -143,6 +144,8 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
     branchColors,
     checkoutMutation,
     setShowBranchManager,
+    fetchNow,
+    isFetching,
     pullMutation,
     pushMutation,
     isLoadingLog,
@@ -205,6 +208,21 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
             Got
           </button>
           <div className="flex items-center gap-1.5 border-l border-[#33333d] pl-6">
+            <Button
+              variant="ghost"
+              size="sm"
+              className={cn('gap-2 px-2.5 hover:bg-slate-800', NO_DRAG)}
+              onClick={fetchNow}
+              disabled={isFetching}
+              title="Fetch all remotes"
+            >
+              {isFetching ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="h-4 w-4" />
+              )}
+              Fetch
+            </Button>
             <Button
               variant="ghost"
               size="sm"

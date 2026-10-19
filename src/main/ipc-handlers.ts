@@ -14,6 +14,7 @@ import {
 import type { CommitSearchField } from '../shared/commit-search'
 import { checkConnection, friendlyCoderError, runRemote, shellQuote } from './ssh'
 import { listWorkspaces, startWorkspace } from './coder'
+import { unwatchRepo, watchRepo } from './repo-watcher'
 
 // Handle ESM/CJS interop — electron-store v11 is ESM-only
 const Store = (StoreModule as any).default || StoreModule
@@ -300,6 +301,11 @@ export function setupIpcHandlers(): void {
     return repoManager.getRepo(repoPath).getFileBlame(filePath)
   })
 
+  ipcMain.handle('git:fetch', async (_, repoPath: string) => {
+    const result = await repoManager.getRepo(repoPath).fetch()
+    return toPlain(result)
+  })
+
   ipcMain.handle('git:pull', async (_, repoPath: string) => {
     const result = await repoManager.getRepo(repoPath).pull()
     return toPlain(result)
@@ -357,6 +363,16 @@ export function setupIpcHandlers(): void {
     }
     const error = await shell.openPath(full)
     return error ? { error } : { ok: true }
+  })
+
+  // --- Change watching (local repos only; resolves false when unwatchable) ---
+
+  ipcMain.handle('repo:watch', async (event, repoPath: string) => {
+    return watchRepo(repoPath, event.sender)
+  })
+
+  ipcMain.handle('repo:unwatch', async (event) => {
+    unwatchRepo(event.sender)
   })
 
   ipcMain.on('git:progress-start', () => {

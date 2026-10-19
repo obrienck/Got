@@ -1,7 +1,7 @@
 // src/preload/index.ts
 // Exposes a secure gitAPI to the renderer via contextBridge
 
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import type { CommitSearchField } from '../shared/commit-search'
 
@@ -51,6 +51,7 @@ export const gitAPI = {
     ipcRenderer.invoke('git:listDirectory', repoPath, relativePath),
   getFileBlame: (repoPath: string, filePath: string) =>
     ipcRenderer.invoke('git:getFileBlame', repoPath, filePath),
+  fetch: (repoPath: string) => ipcRenderer.invoke('git:fetch', repoPath),
   pull: (repoPath: string) => ipcRenderer.invoke('git:pull', repoPath),
   push: (repoPath: string) => ipcRenderer.invoke('git:push', repoPath),
   merge: (repoPath: string, ref: string, options?: { ffOnly?: boolean; noFf?: boolean }) =>
@@ -64,6 +65,27 @@ export const gitAPI = {
     ipcRenderer.invoke('git:markResolved', repoPath, files),
   openInEditor: (repoPath: string, filePath: string) =>
     ipcRenderer.invoke('git:openInEditor', repoPath, filePath),
+
+  // --- Change watching ---
+  watchRepo: (repoPath: string) => ipcRenderer.invoke('repo:watch', repoPath),
+  unwatchRepo: () => ipcRenderer.invoke('repo:unwatch'),
+  // Both return an unsubscribe function so React effects can clean up
+  onRepoChanged: (
+    callback: (event: { repoPath: string; status: boolean; refs: boolean }) => void
+  ): (() => void) => {
+    const listener = (_event: IpcRendererEvent, payload: any): void => callback(payload)
+    ipcRenderer.on('repo:changed', listener)
+    return (): void => {
+      ipcRenderer.removeListener('repo:changed', listener)
+    }
+  },
+  onRepoWatchFailed: (callback: (event: { repoPath: string }) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, payload: any): void => callback(payload)
+    ipcRenderer.on('repo:watch-failed', listener)
+    return (): void => {
+      ipcRenderer.removeListener('repo:watch-failed', listener)
+    }
+  },
   onProgress: (callback: (progress: any) => void) => {
     ipcRenderer.on('git:progress', (_event, progress) => callback(progress))
   }

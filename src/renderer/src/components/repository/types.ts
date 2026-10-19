@@ -7,6 +7,7 @@ import type { CommitGraphLayout, GraphCommit } from '../../lib/commit-graph'
 import type { DiffFile } from '../../lib/diff-parser'
 import type { BlameLine } from '../../lib/blame-parser'
 import type { AppTheme } from '../../context/ThemeContext'
+import type { UndoRedoControls } from '../../hooks/useUndoRedo'
 
 export interface RepositoryViewContentProps {
   repoPath: string
@@ -46,6 +47,9 @@ export interface RepositoryViewContentProps {
   // Pull/push
   pullMutation: UseMutationResult<unknown, Error, void>
   pushMutation: UseMutationResult<unknown, Error, void>
+
+  // Undo/redo of Got's own operations
+  undoRedo: UndoRedoControls
 
   // Graph tab
   isLoadingLog: boolean

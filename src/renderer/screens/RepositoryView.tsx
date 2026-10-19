@@ -13,6 +13,7 @@ import { cn } from '../src/lib/cn'
 import { DRAG_REGION } from '../src/lib/platform'
 import { parseDiff } from '../src/lib/diff-parser'
 import { parseBlame } from '../src/lib/blame-parser'
+import { useUndoRedo } from '../src/hooks/useUndoRedo'
 import BranchManagerScreen from './BranchManagerScreen'
 import CommitDetailScreen from './CommitDetailScreen'
 import { repoDisplayName, repoHostLabel } from '../../shared/repo-location'
@@ -38,6 +39,7 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null)
   const [viewingCommitHash, setViewingCommitHash] = useState<string | null>(null)
   const [showBranchManager, setShowBranchManager] = useState(false)
+  const undoRedo = useUndoRedo(repoPath)
 
   // --- TanStack Queries (REAL data from window.gitAPI) ---
 
@@ -108,6 +110,7 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     queryClient.invalidateQueries({ queryKey: ['status', repoPath] })
     queryClient.invalidateQueries({ queryKey: ['log', repoPath] })
     queryClient.invalidateQueries({ queryKey: ['branchesLocal', repoPath] })
+    queryClient.invalidateQueries({ queryKey: ['undoState', repoPath] })
   }
 
   const stageMutation = useMutation({
@@ -261,6 +264,7 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     setShowBranchManager,
     pullMutation,
     pushMutation,
+    undoRedo,
     isLoadingLog,
     logData,
     graphCommits,

@@ -3,6 +3,12 @@ import { readdir } from 'fs/promises'
 import { homedir } from 'os'
 import { join, posix } from 'path'
 import type { RepoLocation } from '../shared/repo-location'
+import {
+  COMMIT_SEARCH_FIELDS,
+  COMMIT_SEARCH_LIMIT,
+  COMMIT_SEARCH_MAX_QUERY_LENGTH,
+  type CommitSearchField
+} from '../shared/commit-search'
 import { runRemote, shellQuote, trackWorkspace } from './ssh'
 
 export interface DirEntry {
@@ -82,6 +88,52 @@ export class Repository {
         parents: '%P'
       }
     })
+  }
+
+  /**
+   * Full-history search across all refs, newest first, capped at `limit`.
+   * Matching is literal (`--fixed-strings`) and case-insensitive. Every piece
+   * of user input travels as a single argv entry, never through a shell
+   * string: locally simple-git spawns git directly, and for Coder repos the
+   * shim shell-quotes each argument.
+   */
+  async searchCommits(
+    query: string,
+    field: CommitSearchField,
+    limit = COMMIT_SEARCH_LIMIT
+  ): Promise<LogResult> {
+    const text = typeof query === 'string' ? query.trim() : ''
+    if (!text || text.length > COMMIT_SEARCH_MAX_QUERY_LENGTH || text.includes('\0')) {
+      throw new Error('Invalid search text')
+    }
+    if (!COMMIT_SEARCH_FIELDS.includes(field)) throw new Error(`Invalid search field: ${field}`)
+
+    const common = {
+      '--all': null,
+      '--fixed-strings': null,
+      '--regexp-ignore-case': null,
+      maxCount: limit
+    }
+    const filter =
+      field === 'message'
+        ? { '--grep': text }
+        : field === 'author'
+          ? { '--author': text }
+          : // `-S<text>` must be one argv entry: simple-git turns a string
+            // value into `key=value`, which -S would take literally.
+            { [`-S${text}`]: null }
+    const result = await this.log({ ...common, ...filter })
+
+    // A message search also finds a commit by SHA prefix. The text is
+    // hex-only, so it can't be mistaken for an option.
+    if (field === 'message' && /^[0-9a-f]{4,40}$/i.test(text)) {
+      const bySha = await this.log({ [text]: null, maxCount: 1 }).catch(() => null)
+      const commit = bySha?.latest
+      if (commit && !result.all.some((c) => c.hash === commit.hash)) {
+        return { ...result, all: [commit, ...result.all].slice(0, limit), total: result.total + 1 }
+      }
+    }
+    return result
   }
 
   async commit(message: string, files?: string[]): Promise<any> {

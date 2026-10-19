@@ -23,7 +23,9 @@ import BlameView from '../BlameView'
 import ThemeToggle from '../ThemeToggle'
 import gotLogo from '../../assets/got-logo-transparent.png'
 import { useVirtualRows } from '../../lib/use-virtual-rows'
+import { useSearchScroll } from '../../lib/use-commit-search'
 import GraphLayer from './GraphLayer'
+import GraphSearchBar from './GraphSearchBar'
 import { ROW_HEIGHT } from './graph-geometry'
 import type { RepositoryViewContentProps } from './types'
 
@@ -141,6 +143,8 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
     pushMutation,
     isLoadingLog,
     logData,
+    search,
+    searchInputRef,
     hasMoreCommits,
     isFetchingMoreCommits,
     loadMoreCommits,
@@ -167,11 +171,12 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
     () => (selectedCommit ? commits.findIndex((c) => c.hash === selectedCommit) : -1),
     [commits, selectedCommit]
   )
-  const { scrollRef, rowsRef, onScroll, first, last } = useVirtualRows({
+  const { scrollRef, rowsRef, onScroll, scrollToRow, first, last } = useVirtualRows({
     rowCount: commits.length,
     rowHeight: ROW_HEIGHT,
     onNearEnd: hasMoreCommits ? loadMoreCommits : undefined
   })
+  useSearchScroll(search, selectedRow, scrollToRow)
 
   return (
     <div className="dark flex h-screen w-full flex-col bg-[#0f0f12] text-slate-300 font-sans selection:bg-indigo-500/30">
@@ -347,6 +352,10 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
             ))}
           </div>
 
+          {activeTab === 'Graph' && !isLoadingLog && (
+            <GraphSearchBar search={search} inputRef={searchInputRef} skin="normal" />
+          )}
+
           {/* Tab Content */}
           <div className="flex-1 overflow-hidden relative">
             {activeTab === 'Graph' &&
@@ -421,7 +430,8 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
                           style={{ height: ROW_HEIGHT, top: row * ROW_HEIGHT }}
                           className={cn(
                             'group absolute left-0 right-0 flex items-center cursor-pointer transition-colors border-b border-[#1e1e24]',
-                            isSelected ? 'bg-indigo-500/10' : 'hover:bg-white/[0.02]'
+                            isSelected ? 'bg-indigo-500/10' : 'hover:bg-white/[0.02]',
+                            search.isDimmed(row) && 'opacity-35'
                           )}
                         >
                           <div style={{ width: graphWidth }} className="shrink-0 h-full" />

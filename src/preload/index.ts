@@ -3,6 +3,7 @@
 
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
+import type { CommitSearchField } from '../shared/commit-search'
 
 // Custom APIs for renderer
 const api = {}
@@ -28,6 +29,8 @@ export const gitAPI = {
   // --- Git operations ---
   status: (repoPath: string) => ipcRenderer.invoke('git:status', repoPath),
   log: (repoPath: string, options?: any) => ipcRenderer.invoke('git:log', repoPath, options),
+  searchCommits: (repoPath: string, query: string, field: CommitSearchField) =>
+    ipcRenderer.invoke('git:searchCommits', repoPath, query, field),
   stage: (repoPath: string, files: string[]) => ipcRenderer.invoke('git:stage', repoPath, files),
   unstage: (repoPath: string, files: string[]) =>
     ipcRenderer.invoke('git:unstage', repoPath, files),

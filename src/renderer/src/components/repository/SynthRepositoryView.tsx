@@ -16,7 +16,9 @@ import DiffView from '../DiffView'
 import BlameView from '../BlameView'
 import ThemeToggle from '../ThemeToggle'
 import { useVirtualRows } from '../../lib/use-virtual-rows'
+import { useSearchScroll } from '../../lib/use-commit-search'
 import GraphLayer from './GraphLayer'
+import GraphSearchBar from './GraphSearchBar'
 import { ROW_HEIGHT } from './graph-geometry'
 import type { RepositoryViewContentProps } from './types'
 
@@ -51,6 +53,8 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
     pushMutation,
     isLoadingLog,
     logData,
+    search,
+    searchInputRef,
     hasMoreCommits,
     isFetchingMoreCommits,
     loadMoreCommits,
@@ -77,11 +81,12 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
     () => (selectedCommit ? commits.findIndex((c) => c.hash === selectedCommit) : -1),
     [commits, selectedCommit]
   )
-  const { scrollRef, rowsRef, onScroll, first, last } = useVirtualRows({
+  const { scrollRef, rowsRef, onScroll, scrollToRow, first, last } = useVirtualRows({
     rowCount: commits.length,
     rowHeight: ROW_HEIGHT,
     onNearEnd: hasMoreCommits ? loadMoreCommits : undefined
   })
+  useSearchScroll(search, selectedRow, scrollToRow)
 
   return (
     <div
@@ -263,6 +268,10 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
             )}
           </div>
 
+          {activeTab === 'Graph' && !isLoadingLog && (
+            <GraphSearchBar search={search} inputRef={searchInputRef} skin="synth" />
+          )}
+
           <div className="flex-1 overflow-hidden relative">
             {activeTab === 'Graph' &&
               (isLoadingLog ? (
@@ -338,7 +347,8 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
                                   style={{ height: ROW_HEIGHT, top: i * ROW_HEIGHT }}
                                   className={cn(
                                     'absolute left-0 right-0 flex items-center border-b border-[#3c2e50]/70 cursor-pointer transition-colors',
-                                    isSelected ? 'bg-[#ff007f]/10' : 'hover:bg-[#ff007f]/5'
+                                    isSelected ? 'bg-[#ff007f]/10' : 'hover:bg-[#ff007f]/5',
+                                    search.isDimmed(i) && 'opacity-35'
                                   )}
                                 >
                                   <div style={{ width: graphWidth }} className="shrink-0 h-full" />

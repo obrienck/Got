@@ -3,6 +3,7 @@ import { readdir } from 'fs/promises'
 import { homedir } from 'os'
 import { join, posix } from 'path'
 import type { RepoLocation } from '../shared/repo-location'
+import { splitRemoteRef, type RemoteCheckoutResult } from '../shared/remote-branch'
 import { runRemote, shellQuote, trackWorkspace } from './ssh'
 
 export interface DirEntry {
@@ -109,6 +110,58 @@ export class Repository {
 
   async checkout(branch: string): Promise<any> {
     return this.git.checkout(branch)
+  }
+
+  /**
+   * Checks out a remote branch like "origin/feature/x" as a local branch.
+   * Plain `git checkout origin/x` would leave HEAD detached, so instead:
+   * - no local "feature/x" yet → create it tracking the remote branch;
+   * - local "feature/x" already tracks it → switch to it (reporting ahead/behind,
+   *   never pulling);
+   * - local "feature/x" tracks something else or nothing → change nothing and
+   *   report a conflict, so an existing branch is never repointed.
+   * Never forces, so git refuses rather than overwriting local changes.
+   */
+  async checkoutRemoteBranch(remoteRef: string): Promise<RemoteCheckoutResult> {
+    const remotes = (await this.git.raw(['remote'])).split('\n').map((r) => r.trim())
+    const parts = splitRemoteRef(remoteRef, remotes.filter(Boolean))
+    if (!parts) throw new Error(`'${remoteRef}' is not a branch on a known remote`)
+    if (parts.name === 'HEAD') {
+      throw new Error(`'${remoteRef}' is the remote's default-branch pointer, not a branch`)
+    }
+    const ref = `${parts.remote}/${parts.name}`
+    const localBranch = parts.name
+
+    // Exact-match the local branch; for-each-ref patterns also match children.
+    const localLines = await this.git.raw([
+      'for-each-ref',
+      '--format=%(refname:short)%09%(upstream:short)',
+      `refs/heads/${localBranch}`
+    ])
+    const local = localLines
+      .split('\n')
+      .map((line) => line.split('\t'))
+      .find(([name]) => name === localBranch)
+
+    if (!local) {
+      await this.git.raw(['checkout', '-b', localBranch, '--track', ref])
+      return { status: 'created', localBranch, remoteRef: ref }
+    }
+
+    const localUpstream = local[1] || null
+    if (localUpstream !== ref) {
+      return { status: 'conflict', localBranch, remoteRef: ref, localUpstream }
+    }
+
+    await this.git.raw(['checkout', localBranch])
+    const counts = await this.git.raw([
+      'rev-list',
+      '--left-right',
+      '--count',
+      `${localBranch}...${ref}`
+    ])
+    const [ahead, behind] = counts.trim().split(/\s+/).map(Number)
+    return { status: 'switched', localBranch, remoteRef: ref, ahead, behind }
   }
 
   async branchesLocal(): Promise<any> {

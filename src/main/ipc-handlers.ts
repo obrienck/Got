@@ -247,6 +247,10 @@ export function setupIpcHandlers(): void {
     return repoManager.getRepo(repoPath).checkout(branch)
   })
 
+  ipcMain.handle('git:checkoutRemoteBranch', async (_, repoPath: string, remoteRef: string) => {
+    return repoManager.getRepo(repoPath).checkoutRemoteBranch(remoteRef)
+  })
+
   ipcMain.handle('git:branchesLocal', async (_, repoPath: string) => {
     const result = await repoManager.getRepo(repoPath).branchesLocal()
     return toPlain(result)

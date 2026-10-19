@@ -1,5 +1,6 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { CoderWorkspace } from '../shared/coder-workspace'
+import type { RemoteCheckoutResult } from '../shared/remote-branch'
 
 declare global {
   interface Window {
@@ -41,6 +42,8 @@ declare global {
       unstage: (repoPath: string, files: string[]) => Promise<any>
       commit: (repoPath: string, message: string, files?: string[]) => Promise<any>
       checkout: (repoPath: string, branch: string) => Promise<any>
+      // "origin/foo" → local "foo" tracking it; see Repository.checkoutRemoteBranch
+      checkoutRemoteBranch: (repoPath: string, remoteRef: string) => Promise<RemoteCheckoutResult>
       branchesLocal: (repoPath: string) => Promise<any>
       branchesRemote: (repoPath: string) => Promise<any>
       tags: (repoPath: string) => Promise<any>

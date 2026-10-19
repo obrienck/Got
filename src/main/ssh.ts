@@ -114,10 +114,11 @@ export function sshCommandArgs(workspace: string, remoteCommand: string): string
   return [...sshBaseArgs(safe), '--', sshAlias(safe), remoteCommand]
 }
 
-/** Remote command that runs git in `cwd` without ever prompting. `env` keeps
- *  it working under non-POSIX login shells that lack `VAR=x cmd` syntax. */
+/** Remote command that runs git in `cwd` without ever prompting or opening an
+ *  editor. `env` keeps it working under non-POSIX login shells that lack
+ *  `VAR=x cmd` syntax. */
 export function remoteGitCommand(cwd: string, gitArgs: string[]): string {
-  return `cd ${shellQuote(cwd)} && env GIT_TERMINAL_PROMPT=0 git ${gitArgs.map(shellQuote).join(' ')}`
+  return `cd ${shellQuote(cwd)} && env GIT_TERMINAL_PROMPT=0 GIT_EDITOR=true git ${gitArgs.map(shellQuote).join(' ')}`
 }
 
 /** ssh exits 255 on connection failures, but once ControlPersist backgrounds

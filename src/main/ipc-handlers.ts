@@ -1,12 +1,16 @@
 // src/main/ipc-handlers.ts
 // All IPC handlers for Git operations + repository selection/persistence
 
-import { ipcMain, dialog, BrowserWindow, type OpenDialogOptions } from 'electron'
+import { ipcMain, dialog, shell, BrowserWindow, type OpenDialogOptions } from 'electron'
 import { existsSync } from 'fs'
-import { join } from 'path'
+import { join, relative, resolve, isAbsolute } from 'path'
 import StoreModule from 'electron-store'
 import { repoManager } from './repo-manager'
-import { formatCoderLocation, isLegacySshLocation } from '../shared/repo-location'
+import {
+  formatCoderLocation,
+  isLegacySshLocation,
+  parseRepoLocation
+} from '../shared/repo-location'
 import { checkConnection, friendlyCoderError, runRemote, shellQuote } from './ssh'
 import { listWorkspaces, startWorkspace } from './coder'
 
@@ -295,6 +299,55 @@ export function setupIpcHandlers(): void {
   ipcMain.handle('git:push', async (_, repoPath: string) => {
     const result = await repoManager.getRepo(repoPath).push()
     return toPlain(result)
+  })
+
+  // --- Merge / rebase and in-progress operations ---
+
+  ipcMain.handle(
+    'git:merge',
+    async (_, repoPath: string, ref: string, options?: { ffOnly?: boolean; noFf?: boolean }) => {
+      return repoManager.getRepo(repoPath).merge(ref, options)
+    }
+  )
+
+  ipcMain.handle('git:rebase', async (_, repoPath: string, onto: string) => {
+    return repoManager.getRepo(repoPath).rebase(onto)
+  })
+
+  ipcMain.handle('git:getOperationState', async (_, repoPath: string) => {
+    return repoManager.getRepo(repoPath).getOperationState()
+  })
+
+  ipcMain.handle('git:continueOperation', async (_, repoPath: string) => {
+    return repoManager.getRepo(repoPath).continueOperation()
+  })
+
+  ipcMain.handle('git:abortOperation', async (_, repoPath: string) => {
+    return repoManager.getRepo(repoPath).abortOperation()
+  })
+
+  ipcMain.handle('git:skipOperation', async (_, repoPath: string) => {
+    return repoManager.getRepo(repoPath).skipOperation()
+  })
+
+  ipcMain.handle('git:markResolved', async (_, repoPath: string, files: string[]) => {
+    return repoManager.getRepo(repoPath).markResolved(files)
+  })
+
+  // Opens a repo file in the OS default app. Local repos only — a Coder
+  // repo's files live in the workspace, not on this machine.
+  ipcMain.handle('git:openInEditor', async (_, repoPath: string, filePath: string) => {
+    const location = parseRepoLocation(repoPath)
+    if (location.kind !== 'local') {
+      return { error: 'Files in a Coder workspace must be edited in the workspace.' }
+    }
+    const full = resolve(location.path, filePath)
+    const rel = relative(location.path, full)
+    if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
+      return { error: `Not a file in this repository: ${filePath}` }
+    }
+    const error = await shell.openPath(full)
+    return error ? { error } : { ok: true }
   })
 
   ipcMain.on('git:progress-start', () => {

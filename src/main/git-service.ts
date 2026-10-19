@@ -1,9 +1,38 @@
 import { simpleGit, SimpleGit, StatusResult, LogResult } from 'simple-git'
-import { readdir } from 'fs/promises'
+import { readdir, readFile, stat } from 'fs/promises'
 import { homedir } from 'os'
-import { join, posix } from 'path'
+import { join, posix, resolve } from 'path'
 import type { RepoLocation } from '../shared/repo-location'
+import type { OperationKind, OperationResult, OperationState } from '../shared/operation-state'
 import { runRemote, shellQuote, trackWorkspace } from './ssh'
+
+// Never let a merge/rebase/continue block on an editor. Passed as `-c` rather
+// than GIT_EDITOR so it also reaches git in Coder workspaces over ssh.
+const NO_EDITOR = ['-c', 'core.editor=true', '-c', 'sequence.editor=true']
+
+// Files and dirs git keeps in the git dir while an operation is in progress
+const OPERATION_MARKERS = [
+  'rebase-merge',
+  'rebase-apply',
+  'rebase-apply/applying',
+  'MERGE_HEAD',
+  'CHERRY_PICK_HEAD',
+  'REVERT_HEAD',
+  'rebase-merge/msgnum',
+  'rebase-merge/end',
+  'rebase-apply/next',
+  'rebase-apply/last'
+] as const
+
+type OperationMarker = (typeof OPERATION_MARKERS)[number]
+
+// Contents of each marker that exists ('' for a directory); absent if missing
+type MarkerContents = Partial<Record<OperationMarker, string>>
+
+export interface MergeOptions {
+  ffOnly?: boolean
+  noFf?: boolean
+}
 
 export interface DirEntry {
   name: string
@@ -59,7 +88,10 @@ export class Repository {
     this.git.env({
       ...process.env,
       GIT_TERMINAL_PROMPT: '0',
-      GIT_ASKPASS: ''
+      GIT_ASKPASS: '',
+      // Got has no terminal for an editor to run in; an inherited GIT_EDITOR
+      // (e.g. `code --wait`) would otherwise hang merge/rebase --continue.
+      GIT_EDITOR: 'true'
     })
   }
 
@@ -215,4 +247,157 @@ export class Repository {
   async getFileBlame(filePath: string): Promise<string> {
     return this.git.raw(['blame', '--line-porcelain', '--', filePath])
   }
+
+  // --- Merge / rebase and in-progress operations ---
+
+  /** True for repos in a Coder workspace, whose files aren't on this machine. */
+  get isRemote(): boolean {
+    return this.workspace !== null
+  }
+
+  async merge(ref: string, options: MergeOptions = {}): Promise<OperationResult> {
+    const args = [...NO_EDITOR, 'merge', '--no-edit']
+    if (options.ffOnly) args.push('--ff-only')
+    else if (options.noFf) args.push('--no-ff')
+    args.push(checkRef(ref))
+    return this.runOperation(args)
+  }
+
+  /** Rebases the current branch onto `onto` (a branch name or commit). */
+  async rebase(onto: string): Promise<OperationResult> {
+    return this.runOperation([...NO_EDITOR, 'rebase', checkRef(onto)])
+  }
+
+  async continueOperation(): Promise<OperationResult> {
+    const { kind } = await this.getOperationState()
+    if (!kind) throw new Error('No merge, rebase, cherry-pick or revert is in progress.')
+    return this.runOperation([...NO_EDITOR, kind, '--continue'])
+  }
+
+  async abortOperation(): Promise<OperationState> {
+    const { kind } = await this.getOperationState()
+    if (!kind) throw new Error('No merge, rebase, cherry-pick or revert is in progress.')
+    await this.git.raw([kind, '--abort'])
+    return this.getOperationState()
+  }
+
+  /** Drops the commit a rebase stopped on and carries on with the rest. */
+  async skipOperation(): Promise<OperationResult> {
+    const { kind } = await this.getOperationState()
+    if (kind !== 'rebase') throw new Error('Only a rebase can skip a commit.')
+    return this.runOperation([...NO_EDITOR, 'rebase', '--skip'])
+  }
+
+  async markResolved(files: string[]): Promise<void> {
+    if (files.length === 0) return
+    await this.git.raw(['add', '--', ...files])
+  }
+
+  async getOperationState(): Promise<OperationState> {
+    const [markers, conflictedOutput] = await Promise.all([
+      this.readOperationMarkers(),
+      this.git.raw(['diff', '--name-only', '--diff-filter=U', '-z'])
+    ])
+    const conflictedFiles = [...new Set(conflictedOutput.split('\0').filter(Boolean))]
+
+    let kind: OperationKind | null = null
+    let step: number | undefined
+    let total: number | undefined
+    if (markers['rebase-merge'] !== undefined) {
+      kind = 'rebase'
+      step = parseCount(markers['rebase-merge/msgnum'])
+      total = parseCount(markers['rebase-merge/end'])
+    } else if (
+      markers['rebase-apply'] !== undefined &&
+      markers['rebase-apply/applying'] === undefined // `git am`, not a rebase
+    ) {
+      kind = 'rebase'
+      step = parseCount(markers['rebase-apply/next'])
+      total = parseCount(markers['rebase-apply/last'])
+    } else if (markers.MERGE_HEAD !== undefined) {
+      kind = 'merge'
+    } else if (markers.CHERRY_PICK_HEAD !== undefined) {
+      kind = 'cherry-pick'
+    } else if (markers.REVERT_HEAD !== undefined) {
+      kind = 'revert'
+    }
+
+    return { kind, conflictedFiles, step, total }
+  }
+
+  /** Runs a command that may stop part-way. Stopping with an operation left
+   *  in progress (conflicts) resolves normally; any other failure throws. */
+  private async runOperation(args: string[]): Promise<OperationResult> {
+    let failure: unknown = null
+    let output = ''
+    try {
+      output = await this.git.raw(args)
+    } catch (err) {
+      failure = err
+      output = err instanceof Error ? err.message : String(err)
+    }
+    const state = await this.getOperationState()
+    // simple-git doesn't always reject when git exits non-zero (conflict
+    // reports go to stdout), so the repo state decides whether it stopped.
+    if (state.kind) return { state, stopped: true, output: output.trim() }
+    if (failure) throw failure
+    return { state, stopped: false, output: output.trim() }
+  }
+
+  /** Reads the operation marker files via `git rev-parse --git-path`, which
+   *  resolves them correctly in linked worktrees and over ssh alike. */
+  private async readOperationMarkers(): Promise<MarkerContents> {
+    const output = await this.git.raw([
+      'rev-parse',
+      ...OPERATION_MARKERS.flatMap((m) => ['--git-path', m])
+    ])
+    const paths = output.split('\n').slice(0, OPERATION_MARKERS.length)
+    const contents: MarkerContents = {}
+
+    if (this.workspace) {
+      // One round-trip: a header per path (D = dir, F = file, M = missing),
+      // followed by a file's contents.
+      const script = paths
+        .map((p) => {
+          const q = shellQuote(p)
+          return `if [ -d ${q} ]; then printf '::got::D\\n'; elif [ -f ${q} ]; then printf '::got::F\\n'; cat ${q}; else printf '::got::M\\n'; fi`
+        })
+        .join('; ')
+      const out = await runRemote(this.workspace, `cd ${shellQuote(this.path)} && ${script}`)
+      out
+        .split('::got::')
+        .slice(1)
+        .forEach((chunk, i) => {
+          const marker = OPERATION_MARKERS[i]
+          if (!marker || chunk.startsWith('M')) return
+          contents[marker] = chunk.startsWith('F') ? chunk.slice(2) : ''
+        })
+      return contents
+    }
+
+    await Promise.all(
+      paths.map(async (p, i) => {
+        const full = resolve(this.path, p)
+        try {
+          const info = await stat(full)
+          contents[OPERATION_MARKERS[i]] = info.isDirectory() ? '' : await readFile(full, 'utf8')
+        } catch {
+          // Missing — no such operation in progress
+        }
+      })
+    )
+    return contents
+  }
+}
+
+/** Refs come from the UI; one starting with '-' would be read as an option. */
+function checkRef(ref: string): string {
+  const trimmed = ref.trim()
+  if (!trimmed || trimmed.startsWith('-')) throw new Error(`Invalid ref: "${ref}"`)
+  return trimmed
+}
+
+function parseCount(value: string | undefined): number | undefined {
+  const n = Number.parseInt(value?.trim() ?? '', 10)
+  return Number.isFinite(n) ? n : undefined
 }

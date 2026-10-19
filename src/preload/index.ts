@@ -50,6 +50,17 @@ export const gitAPI = {
     ipcRenderer.invoke('git:getFileBlame', repoPath, filePath),
   pull: (repoPath: string) => ipcRenderer.invoke('git:pull', repoPath),
   push: (repoPath: string) => ipcRenderer.invoke('git:push', repoPath),
+  merge: (repoPath: string, ref: string, options?: { ffOnly?: boolean; noFf?: boolean }) =>
+    ipcRenderer.invoke('git:merge', repoPath, ref, options),
+  rebase: (repoPath: string, onto: string) => ipcRenderer.invoke('git:rebase', repoPath, onto),
+  getOperationState: (repoPath: string) => ipcRenderer.invoke('git:getOperationState', repoPath),
+  continueOperation: (repoPath: string) => ipcRenderer.invoke('git:continueOperation', repoPath),
+  abortOperation: (repoPath: string) => ipcRenderer.invoke('git:abortOperation', repoPath),
+  skipOperation: (repoPath: string) => ipcRenderer.invoke('git:skipOperation', repoPath),
+  markResolved: (repoPath: string, files: string[]) =>
+    ipcRenderer.invoke('git:markResolved', repoPath, files),
+  openInEditor: (repoPath: string, filePath: string) =>
+    ipcRenderer.invoke('git:openInEditor', repoPath, filePath),
   onProgress: (callback: (progress: any) => void) => {
     ipcRenderer.on('git:progress', (_event, progress) => callback(progress))
   }

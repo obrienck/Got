@@ -1,5 +1,6 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { CoderWorkspace } from '../shared/coder-workspace'
+import type { OperationResult, OperationState } from '../shared/operation-state'
 
 declare global {
   interface Window {
@@ -57,6 +58,25 @@ declare global {
       getFileBlame: (repoPath: string, filePath: string) => Promise<string>
       pull: (repoPath: string) => Promise<any>
       push: (repoPath: string) => Promise<any>
+
+      // Merge / rebase. A stop on conflicts resolves with stopped: true;
+      // other failures (dirty tree, no such ref, ...) reject.
+      merge: (
+        repoPath: string,
+        ref: string,
+        options?: { ffOnly?: boolean; noFf?: boolean }
+      ) => Promise<OperationResult>
+      rebase: (repoPath: string, onto: string) => Promise<OperationResult>
+      getOperationState: (repoPath: string) => Promise<OperationState>
+      continueOperation: (repoPath: string) => Promise<OperationResult>
+      abortOperation: (repoPath: string) => Promise<OperationState>
+      skipOperation: (repoPath: string) => Promise<OperationResult>
+      markResolved: (repoPath: string, files: string[]) => Promise<void>
+      // Local repos only
+      openInEditor: (
+        repoPath: string,
+        filePath: string
+      ) => Promise<{ ok: true } | { error: string }>
       onProgress: (callback: (progress: any) => void) => void
     }
   }

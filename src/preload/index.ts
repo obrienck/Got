@@ -42,6 +42,16 @@ export const gitAPI = {
   branchesRemote: (repoPath: string) => ipcRenderer.invoke('git:branchesRemote', repoPath),
   tags: (repoPath: string) => ipcRenderer.invoke('git:tags', repoPath),
   stashes: (repoPath: string) => ipcRenderer.invoke('git:stashes', repoPath),
+  stashSave: (
+    repoPath: string,
+    message?: string,
+    options?: { includeUntracked?: boolean; files?: string[] }
+  ) => ipcRenderer.invoke('git:stashSave', repoPath, message, options),
+  stashApply: (repoPath: string, ref: string) =>
+    ipcRenderer.invoke('git:stashApply', repoPath, ref),
+  stashPop: (repoPath: string, ref: string) => ipcRenderer.invoke('git:stashPop', repoPath, ref),
+  stashDrop: (repoPath: string, ref: string) => ipcRenderer.invoke('git:stashDrop', repoPath, ref),
+  stashShow: (repoPath: string, ref: string) => ipcRenderer.invoke('git:stashShow', repoPath, ref),
   createBranch: (repoPath: string, name: string) =>
     ipcRenderer.invoke('git:createBranch', repoPath, name),
   getUserConfig: (repoPath: string) => ipcRenderer.invoke('git:getUserConfig', repoPath),

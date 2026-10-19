@@ -9,6 +9,7 @@ import type { BlameLine } from '../../lib/blame-parser'
 import type { AppTheme } from '../../context/ThemeContext'
 import type { GraphOperations } from '../../hooks/useGraphOperations'
 import type { CommitSearch } from '../../lib/use-commit-search'
+import type { StashSaveInput } from '../../hooks/useStashActions'
 
 export interface RepositoryViewContentProps {
   repoPath: string
@@ -50,6 +51,9 @@ export interface RepositoryViewContentProps {
   isFetching: boolean
   pullMutation: UseMutationResult<unknown, Error, void>
   pushMutation: UseMutationResult<unknown, Error, void>
+
+  // Stash
+  stashSaveMutation: UseMutationResult<string, Error, StashSaveInput>
 
   // Graph tab. While searching in filter mode, logData/graphLayout/graphWidth
   // describe the filtered list rather than the full loaded history.

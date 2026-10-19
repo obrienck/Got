@@ -23,6 +23,7 @@ import OperationBanner from './OperationBanner'
 import GraphOperationOverlays from './GraphOperationOverlays'
 import { parseRefs } from '../../lib/graph-operations'
 import GraphSearchBar from './GraphSearchBar'
+import StashButton from '../StashButton'
 import { ROW_HEIGHT } from './graph-geometry'
 import type { RepositoryViewContentProps } from './types'
 
@@ -57,6 +58,7 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
     isFetching,
     pullMutation,
     pushMutation,
+    stashSaveMutation,
     isLoadingLog,
     logData,
     search,
@@ -164,6 +166,7 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
               )}
               Push
             </button>
+            <StashButton synth stashSaveMutation={stashSaveMutation} />
             <button
               onClick={() => setShowBranchManager(true)}
               className="flex items-center gap-1.5 rounded bg-gradient-to-r from-[#ff007f] to-[#ba005b] px-3 py-1 text-xs font-bold text-white shadow-lg shadow-[#ff007f]/30 transition-all hover:brightness-125"

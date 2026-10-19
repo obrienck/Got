@@ -50,6 +50,16 @@ export interface DirEntry {
 // A background fetch that produces no output for this long is assumed to be
 // stuck (e.g. ssh waiting on a passphrase prompt nobody will answer) and killed.
 const FETCH_STALL_TIMEOUT_MS = 60_000
+export interface StashSaveOptions {
+  includeUntracked?: boolean
+  files?: string[]
+}
+
+/** `ok: false` means the stash applied with conflicts in `conflicts`. */
+export interface StashApplyResult {
+  ok: boolean
+  conflicts: string[]
+}
 
 export class Repository {
   private git: SimpleGit
@@ -235,6 +245,72 @@ export class Repository {
 
   async stashes(): Promise<any> {
     return this.git.stashList()
+  }
+
+  /** `git stash push`, optionally limited to `files` (pathspec after `--`). */
+  async stashSave(message?: string, options: StashSaveOptions = {}): Promise<string> {
+    const args = ['stash', 'push']
+    if (options.includeUntracked) args.push('--include-untracked')
+    if (message?.trim()) args.push('-m', message.trim())
+    if (options.files?.length) args.push('--', ...options.files)
+    return this.git.raw(args)
+  }
+
+  async stashApply(ref: string): Promise<StashApplyResult> {
+    return this.applyStash('apply', ref)
+  }
+
+  /** On conflict git leaves the stash in the list, so nothing is lost. */
+  async stashPop(ref: string): Promise<StashApplyResult> {
+    return this.applyStash('pop', ref)
+  }
+
+  async stashDrop(ref: string): Promise<string> {
+    return this.git.raw(['stash', 'drop', Repository.checkStashRef(ref)])
+  }
+
+  /** Patch text for one stash entry, parsed renderer-side like getCommitDiff. */
+  async stashShow(ref: string): Promise<string> {
+    const stashRef = Repository.checkStashRef(ref)
+    try {
+      // --include-untracked needs git 2.38+; a Coder workspace may run older git
+      return await this.git.raw([
+        'stash',
+        'show',
+        '-p',
+        '--include-untracked',
+        '--no-color',
+        stashRef
+      ])
+    } catch {
+      return this.git.raw(['stash', 'show', '-p', '--no-color', stashRef])
+    }
+  }
+
+  private async applyStash(command: 'apply' | 'pop', ref: string): Promise<StashApplyResult> {
+    const stashRef = Repository.checkStashRef(ref)
+    // simple-git resolves (not rejects) when a conflicting apply/pop exits
+    // non-zero with output on stdout, so conflicts are checked either way.
+    let failure: unknown = null
+    await this.git.raw(['stash', command, stashRef]).catch((err) => {
+      failure = err
+    })
+    const conflicts = (
+      await this.git.raw(['diff', '--name-only', '--diff-filter=U']).catch(() => '')
+    )
+      .split('\n')
+      .filter(Boolean)
+    if (conflicts.length > 0) return { ok: false, conflicts }
+    // No conflicted files means git refused up front (e.g. local changes
+    // would be overwritten) — a plain error, not a conflict.
+    if (failure) throw failure
+    return { ok: true, conflicts: [] }
+  }
+
+  /** Only `stash@{n}` refs reach git, so a bad value can never become an option. */
+  private static checkStashRef(ref: string): string {
+    if (!/^stash@\{\d+\}$/.test(ref)) throw new Error(`Invalid stash reference: ${ref}`)
+    return ref
   }
 
   async createBranch(name: string): Promise<any> {

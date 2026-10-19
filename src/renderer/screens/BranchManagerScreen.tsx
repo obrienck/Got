@@ -3,7 +3,7 @@
 // and a commit history list. Layout matches the Stitch mockup
 // (project 428850243772848549, screen e26c72d5c89547f78aabbb2a86dbd88d).
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft,
@@ -15,15 +15,50 @@ import {
   Tag,
   Archive,
   Check,
-  Loader2
+  Loader2,
+  X
 } from 'lucide-react'
 import { cn } from '../src/lib/cn'
+import { parseDiff } from '../src/lib/diff-parser'
+import DiffView from '../src/components/DiffView'
+import { stashRef, useStashActions } from '../src/hooks/useStashActions'
 import { initialsFor, avatarColorFor } from '../src/lib/avatar'
 import { formatRelativeTime } from '../src/lib/format-time'
 import gotLogo from '../src/assets/got-logo-transparent.png'
 import { IS_MAC, DRAG_REGION, NO_DRAG } from '../src/lib/platform'
 import { repoDisplayName } from '../../shared/repo-location'
 import { useAppTheme } from '../src/context/ThemeContext'
+
+function StashActionButton({
+  synth,
+  danger,
+  className,
+  ...props
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & {
+  synth: boolean
+  danger?: boolean
+}): React.JSX.Element {
+  return (
+    <button
+      {...props}
+      onClick={(e) => {
+        e.stopPropagation()
+        props.onClick?.(e)
+      }}
+      className={cn(
+        'inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50',
+        synth
+          ? danger
+            ? 'border border-[#ff007f]/50 text-[#ffb1c4] hover:bg-[#ff007f]/20'
+            : 'border border-[#00f0ff]/40 text-[#d3fbff] hover:bg-[#302445]'
+          : danger
+            ? 'border border-rose-500/40 text-rose-300 hover:bg-rose-500/10'
+            : 'border border-[#33333d] text-slate-300 hover:bg-white/5',
+        className
+      )}
+    />
+  )
+}
 
 interface BranchManagerScreenProps {
   repoPath: string
@@ -41,6 +76,8 @@ export default function BranchManagerScreen({
   const synth = theme === 'synth'
   const [isCreatingBranch, setIsCreatingBranch] = useState(false)
   const [newBranchName, setNewBranchName] = useState('')
+  const [selectedStashHash, setSelectedStashHash] = useState<string | null>(null)
+  const [confirmDropHash, setConfirmDropHash] = useState<string | null>(null)
 
   const invalidateRefs = (): void => {
     queryClient.invalidateQueries({ queryKey: ['status', repoPath] })
@@ -92,6 +129,27 @@ export default function BranchManagerScreen({
       invalidateRefs()
     }
   })
+
+  const { applyMutation, popMutation, dropMutation } = useStashActions(repoPath)
+  const stashBusy = applyMutation.isPending || popMutation.isPending || dropMutation.isPending
+
+  const clearStashSelection = (): void => {
+    setSelectedStashHash(null)
+    setConfirmDropHash(null)
+  }
+
+  // Selection is tracked by hash: stash@{n} indices shift whenever the list changes
+  const selectedStashIndex = (stashesData?.all || []).findIndex(
+    (s: any) => s.hash === selectedStashHash
+  )
+  const selectedStash = selectedStashIndex >= 0 ? stashesData.all[selectedStashIndex] : null
+
+  const { data: rawStashDiff, isLoading: isLoadingStashDiff } = useQuery({
+    queryKey: ['stashDiff', repoPath, selectedStashHash],
+    queryFn: () => window.gitAPI.stashShow(repoPath, stashRef(selectedStashIndex)),
+    enabled: !!selectedStash
+  })
+  const stashDiffFiles = useMemo(() => parseDiff(rawStashDiff || ''), [rawStashDiff])
 
   const currentBranch: string = localBranches?.current || statusData?.current || ''
   const locals: string[] = localBranches?.all || []
@@ -429,31 +487,116 @@ export default function BranchManagerScreen({
                 </span>
               </div>
               <ul className="space-y-0.5">
-                {stashes.map((stash) => (
-                  <li key={stash.hash}>
-                    <div
-                      className={cn(
-                        'group flex items-center justify-between px-2 py-1.5 rounded-md cursor-pointer transition-colors',
-                        synth
-                          ? 'hover:bg-[#26193a] text-[#ac878f]'
-                          : 'hover:bg-white/5 text-slate-500'
-                      )}
-                    >
-                      <div className="flex items-center gap-2 truncate">
-                        <Archive className="w-4 h-4 shrink-0" />
-                        <span className="text-sm truncate">{stash.message}</span>
-                      </div>
-                      <span
+                {stashes.map((stash, index) => {
+                  const isSelected = selectedStashHash === stash.hash
+                  const ref = stashRef(index)
+                  return (
+                    <li key={stash.hash}>
+                      <div
+                        onClick={() => {
+                          setSelectedStashHash(isSelected ? null : stash.hash)
+                          setConfirmDropHash(null)
+                        }}
+                        title="Click to view this stash's changes"
                         className={cn(
-                          'text-[10px] hidden group-hover:block shrink-0',
-                          synth ? 'text-[#5c3f46]' : 'text-slate-700'
+                          'group flex items-center justify-between px-2 py-1.5 rounded-md cursor-pointer transition-colors',
+                          synth
+                            ? isSelected
+                              ? 'bg-[#ff007f]/15 text-[#ecdcff]'
+                              : 'hover:bg-[#26193a] text-[#ac878f]'
+                            : isSelected
+                              ? 'bg-indigo-500/10 text-slate-200'
+                              : 'hover:bg-white/5 text-slate-500'
                         )}
                       >
-                        {formatRelativeTime(stash.date)}
-                      </span>
-                    </div>
-                  </li>
-                ))}
+                        <div className="flex items-center gap-2 truncate">
+                          <Archive className="w-4 h-4 shrink-0" />
+                          <span className="text-sm truncate">{stash.message}</span>
+                        </div>
+                        <span
+                          className={cn(
+                            'text-[10px] hidden group-hover:block shrink-0',
+                            synth ? 'text-[#5c3f46]' : 'text-slate-700'
+                          )}
+                        >
+                          {formatRelativeTime(stash.date)}
+                        </span>
+                      </div>
+                      {isSelected && (
+                        <div className="flex items-center gap-1 px-2 pb-1.5 pt-1">
+                          {confirmDropHash === stash.hash ? (
+                            <>
+                              <span
+                                className={cn(
+                                  'mr-auto text-[11px]',
+                                  synth ? 'text-[#ffb1c4]' : 'text-rose-300'
+                                )}
+                              >
+                                Drop this stash?
+                              </span>
+                              <StashActionButton
+                                synth={synth}
+                                danger
+                                disabled={dropMutation.isPending}
+                                onClick={() =>
+                                  dropMutation.mutate(ref, { onSuccess: clearStashSelection })
+                                }
+                              >
+                                {dropMutation.isPending && (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                )}
+                                Drop
+                              </StashActionButton>
+                              <StashActionButton
+                                synth={synth}
+                                onClick={() => setConfirmDropHash(null)}
+                              >
+                                Cancel
+                              </StashActionButton>
+                            </>
+                          ) : (
+                            <>
+                              <StashActionButton
+                                synth={synth}
+                                disabled={stashBusy}
+                                title="Apply and keep the stash"
+                                onClick={() => applyMutation.mutate(ref)}
+                              >
+                                {applyMutation.isPending && (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                )}
+                                Apply
+                              </StashActionButton>
+                              <StashActionButton
+                                synth={synth}
+                                disabled={stashBusy}
+                                title="Apply and remove the stash"
+                                onClick={() =>
+                                  popMutation.mutate(ref, {
+                                    onSuccess: (result) => result.ok && clearStashSelection()
+                                  })
+                                }
+                              >
+                                {popMutation.isPending && (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                )}
+                                Pop
+                              </StashActionButton>
+                              <StashActionButton
+                                synth={synth}
+                                danger
+                                disabled={stashBusy}
+                                onClick={() => setConfirmDropHash(stash.hash)}
+                              >
+                                Drop
+                              </StashActionButton>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  )
+                })}
                 {stashes.length === 0 && (
                   <p
                     className={cn('text-xs px-1 py-1', synth ? 'text-[#5c3f46]' : 'text-slate-600')}
@@ -471,193 +614,246 @@ export default function BranchManagerScreen({
           className={cn('flex-1 flex flex-col', synth ? '' : 'bg-[#0f0f12]')}
           style={synth ? { background: '#0d0221' } : undefined}
         >
-          <div
-            className={cn(
-              'h-10 flex items-center px-4 justify-between shrink-0',
-              synth ? '' : 'border-b border-[#2d2d35] bg-[#0f0f12]/80'
-            )}
-            style={synth ? { background: '#190c2d', borderBottom: '1px solid #3c2e50' } : undefined}
-          >
-            <div className="flex items-center gap-4">
-              <span
+          {selectedStash ? (
+            <>
+              <div
                 className={cn(
-                  'text-[11px] font-medium',
-                  synth ? 'text-[#00f0ff] neon-text-cyan' : 'text-slate-400'
+                  'h-10 flex items-center gap-3 px-4 shrink-0',
+                  synth ? '' : 'border-b border-[#2d2d35] bg-[#0f0f12]/80'
                 )}
+                style={
+                  synth ? { background: '#190c2d', borderBottom: '1px solid #3c2e50' } : undefined
+                }
               >
-                Graph
-              </span>
-              <span
-                className={cn(
-                  'text-[11px] font-medium',
-                  synth ? 'text-[#ff007f]' : 'text-slate-400'
-                )}
-              >
-                Commit
-              </span>
-              <span
-                className={cn(
-                  'text-[11px] font-medium',
-                  synth ? 'text-[#ff007f]' : 'text-slate-400'
-                )}
-              >
-                Message
-              </span>
-            </div>
-            <div className="flex items-center gap-4">
-              <span
-                className={cn(
-                  'text-[11px] font-medium',
-                  synth ? 'text-[#39ff14]' : 'text-slate-400'
-                )}
-              >
-                Author
-              </span>
-              <span
-                className={cn(
-                  'text-[11px] font-medium',
-                  synth ? 'text-[#dec800]' : 'text-slate-400'
-                )}
-              >
-                Date
-              </span>
-            </div>
-          </div>
-
-          <div className="flex-1 overflow-y-auto">
-            {commits.map((commit) => {
-              const isSynced = typeof commit.refs === 'string' && commit.refs.includes('origin/')
-              const remoteTip = isSynced
-                ? commit.refs
-                    .split(',')
-                    .map((r: string) => r.trim())
-                    .find((r: string) => r.startsWith('origin/'))
-                : null
-              const dotColor = synth
-                ? isSynced
-                  ? 'bg-[#5c3f46]'
-                  : 'bg-[#ff007f]'
-                : isSynced
-                  ? 'bg-slate-600'
-                  : 'bg-indigo-500'
-              const lineColor = synth
-                ? isSynced
-                  ? 'bg-[#3c2e50]/60'
-                  : 'bg-[#ff007f]/30'
-                : isSynced
-                  ? 'bg-slate-700/30'
-                  : 'bg-indigo-500/30'
-
-              return (
-                <div
-                  key={commit.hash}
-                  onDoubleClick={() => onViewCommit(commit.hash)}
-                  title="Double-click to view commit details"
+                <Archive
+                  className={cn('h-4 w-4 shrink-0', synth ? 'text-[#00f0ff]' : 'text-indigo-400')}
+                />
+                <span
                   className={cn(
-                    'flex items-center px-4 py-3 transition-colors group cursor-pointer',
-                    synth
-                      ? 'border-b border-[#3c2e50]/70 hover:bg-[#ff007f]/10'
-                      : 'border-b border-[#1e1e24] hover:bg-white/[0.02]'
+                    'min-w-0 flex-1 truncate text-sm font-medium',
+                    synth ? 'text-[#ecdcff]' : 'text-slate-200'
                   )}
                 >
-                  <div className="w-12 flex justify-center shrink-0">
-                    <div className={cn('w-2 h-2 rounded-full relative', dotColor)}>
-                      <div
-                        className={cn(
-                          'absolute top-1/2 left-1/2 -translate-x-1/2 w-px h-10',
-                          lineColor
-                        )}
-                      />
-                    </div>
-                  </div>
-                  <div className="flex-1 flex items-center justify-between gap-4 min-w-0">
-                    <div className="flex items-center gap-4 min-w-0">
-                      <code
-                        className={cn(
-                          'text-[11px] font-mono px-1.5 py-0.5 rounded shrink-0',
-                          synth
-                            ? isSynced
-                              ? 'text-[#5c3f46]'
-                              : 'text-[#00f0ff] bg-[#00f0ff]/10'
-                            : isSynced
-                              ? 'text-slate-500'
-                              : 'text-indigo-400 bg-indigo-500/10'
-                        )}
-                      >
-                        {commit.hash?.substring(0, 7)}
-                      </code>
-                      <div className="flex items-center gap-2 min-w-0">
-                        {remoteTip && (
-                          <span
+                  {selectedStash.message}
+                </span>
+                <code className={cn('text-[11px]', synth ? 'text-[#5c3f46]' : 'text-slate-500')}>
+                  {stashRef(selectedStashIndex)}
+                </code>
+                <button
+                  onClick={clearStashSelection}
+                  title="Back to history"
+                  className={cn(
+                    'rounded p-1 transition-colors',
+                    synth
+                      ? 'text-[#ac878f] hover:bg-[#26193a] hover:text-[#ecdcff]'
+                      : 'text-slate-500 hover:bg-white/5 hover:text-slate-200'
+                  )}
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto p-4">
+                <DiffView
+                  files={stashDiffFiles}
+                  isLoading={isLoadingStashDiff}
+                  emptyMessage="No changes in this stash"
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              <div
+                className={cn(
+                  'h-10 flex items-center px-4 justify-between shrink-0',
+                  synth ? '' : 'border-b border-[#2d2d35] bg-[#0f0f12]/80'
+                )}
+                style={
+                  synth ? { background: '#190c2d', borderBottom: '1px solid #3c2e50' } : undefined
+                }
+              >
+                <div className="flex items-center gap-4">
+                  <span
+                    className={cn(
+                      'text-[11px] font-medium',
+                      synth ? 'text-[#00f0ff] neon-text-cyan' : 'text-slate-400'
+                    )}
+                  >
+                    Graph
+                  </span>
+                  <span
+                    className={cn(
+                      'text-[11px] font-medium',
+                      synth ? 'text-[#ff007f]' : 'text-slate-400'
+                    )}
+                  >
+                    Commit
+                  </span>
+                  <span
+                    className={cn(
+                      'text-[11px] font-medium',
+                      synth ? 'text-[#ff007f]' : 'text-slate-400'
+                    )}
+                  >
+                    Message
+                  </span>
+                </div>
+                <div className="flex items-center gap-4">
+                  <span
+                    className={cn(
+                      'text-[11px] font-medium',
+                      synth ? 'text-[#39ff14]' : 'text-slate-400'
+                    )}
+                  >
+                    Author
+                  </span>
+                  <span
+                    className={cn(
+                      'text-[11px] font-medium',
+                      synth ? 'text-[#dec800]' : 'text-slate-400'
+                    )}
+                  >
+                    Date
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto">
+                {commits.map((commit) => {
+                  const isSynced =
+                    typeof commit.refs === 'string' && commit.refs.includes('origin/')
+                  const remoteTip = isSynced
+                    ? commit.refs
+                        .split(',')
+                        .map((r: string) => r.trim())
+                        .find((r: string) => r.startsWith('origin/'))
+                    : null
+                  const dotColor = synth
+                    ? isSynced
+                      ? 'bg-[#5c3f46]'
+                      : 'bg-[#ff007f]'
+                    : isSynced
+                      ? 'bg-slate-600'
+                      : 'bg-indigo-500'
+                  const lineColor = synth
+                    ? isSynced
+                      ? 'bg-[#3c2e50]/60'
+                      : 'bg-[#ff007f]/30'
+                    : isSynced
+                      ? 'bg-slate-700/30'
+                      : 'bg-indigo-500/30'
+
+                  return (
+                    <div
+                      key={commit.hash}
+                      onDoubleClick={() => onViewCommit(commit.hash)}
+                      title="Double-click to view commit details"
+                      className={cn(
+                        'flex items-center px-4 py-3 transition-colors group cursor-pointer',
+                        synth
+                          ? 'border-b border-[#3c2e50]/70 hover:bg-[#ff007f]/10'
+                          : 'border-b border-[#1e1e24] hover:bg-white/[0.02]'
+                      )}
+                    >
+                      <div className="w-12 flex justify-center shrink-0">
+                        <div className={cn('w-2 h-2 rounded-full relative', dotColor)}>
+                          <div
                             className={cn(
-                              'px-1.5 py-0.5 text-[10px] rounded border shrink-0',
+                              'absolute top-1/2 left-1/2 -translate-x-1/2 w-px h-10',
+                              lineColor
+                            )}
+                          />
+                        </div>
+                      </div>
+                      <div className="flex-1 flex items-center justify-between gap-4 min-w-0">
+                        <div className="flex items-center gap-4 min-w-0">
+                          <code
+                            className={cn(
+                              'text-[11px] font-mono px-1.5 py-0.5 rounded shrink-0',
                               synth
-                                ? 'bg-[#26193a] text-[#ac878f] border-[#3c2e50]'
-                                : 'bg-white/5 text-slate-400 border-[#33333d]'
+                                ? isSynced
+                                  ? 'text-[#5c3f46]'
+                                  : 'text-[#00f0ff] bg-[#00f0ff]/10'
+                                : isSynced
+                                  ? 'text-slate-500'
+                                  : 'text-indigo-400 bg-indigo-500/10'
                             )}
                           >
-                            {remoteTip}
-                          </span>
-                        )}
-                        <span
-                          className={cn(
-                            'min-w-0 flex-1 truncate text-sm',
-                            synth
-                              ? isSynced
-                                ? 'text-[#ac878f] italic'
-                                : 'text-[#ecdcff] font-medium'
-                              : isSynced
-                                ? 'text-slate-400 italic'
-                                : 'text-slate-200 font-medium'
-                          )}
-                        >
-                          {commit.message}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-6 shrink-0">
-                      <div className="flex items-center gap-2">
-                        <div
-                          className={cn(
-                            'w-5 h-5 rounded-full flex items-center justify-center text-[10px] text-white font-bold shrink-0',
-                            avatarColorFor(commit.author_name || '?')
-                          )}
-                        >
-                          {initialsFor(commit.author_name || '?')}
+                            {commit.hash?.substring(0, 7)}
+                          </code>
+                          <div className="flex items-center gap-2 min-w-0">
+                            {remoteTip && (
+                              <span
+                                className={cn(
+                                  'px-1.5 py-0.5 text-[10px] rounded border shrink-0',
+                                  synth
+                                    ? 'bg-[#26193a] text-[#ac878f] border-[#3c2e50]'
+                                    : 'bg-white/5 text-slate-400 border-[#33333d]'
+                                )}
+                              >
+                                {remoteTip}
+                              </span>
+                            )}
+                            <span
+                              className={cn(
+                                'min-w-0 flex-1 truncate text-sm',
+                                synth
+                                  ? isSynced
+                                    ? 'text-[#ac878f] italic'
+                                    : 'text-[#ecdcff] font-medium'
+                                  : isSynced
+                                    ? 'text-slate-400 italic'
+                                    : 'text-slate-200 font-medium'
+                              )}
+                            >
+                              {commit.message}
+                            </span>
+                          </div>
                         </div>
-                        <span
-                          className={cn(
-                            'text-xs whitespace-nowrap',
-                            synth ? 'text-[#39ff14]' : 'text-slate-400'
-                          )}
-                        >
-                          {commit.author_name}
-                        </span>
+                        <div className="flex items-center gap-6 shrink-0">
+                          <div className="flex items-center gap-2">
+                            <div
+                              className={cn(
+                                'w-5 h-5 rounded-full flex items-center justify-center text-[10px] text-white font-bold shrink-0',
+                                avatarColorFor(commit.author_name || '?')
+                              )}
+                            >
+                              {initialsFor(commit.author_name || '?')}
+                            </div>
+                            <span
+                              className={cn(
+                                'text-xs whitespace-nowrap',
+                                synth ? 'text-[#39ff14]' : 'text-slate-400'
+                              )}
+                            >
+                              {commit.author_name}
+                            </span>
+                          </div>
+                          <span
+                            className={cn(
+                              'text-xs w-24 text-right italic whitespace-nowrap',
+                              synth ? 'text-[#dec800]' : 'text-slate-500'
+                            )}
+                          >
+                            {formatRelativeTime(commit.date)}
+                          </span>
+                        </div>
                       </div>
-                      <span
-                        className={cn(
-                          'text-xs w-24 text-right italic whitespace-nowrap',
-                          synth ? 'text-[#dec800]' : 'text-slate-500'
-                        )}
-                      >
-                        {formatRelativeTime(commit.date)}
-                      </span>
                     </div>
-                  </div>
-                </div>
-              )
-            })}
-            {commits.length === 0 && (
-              <p
-                className={cn(
-                  'text-sm px-4 py-6 text-center',
-                  synth ? 'text-[#5c3f46]' : 'text-slate-600'
+                  )
+                })}
+                {commits.length === 0 && (
+                  <p
+                    className={cn(
+                      'text-sm px-4 py-6 text-center',
+                      synth ? 'text-[#5c3f46]' : 'text-slate-600'
+                    )}
+                  >
+                    No commits yet
+                  </p>
                 )}
-              >
-                No commits yet
-              </p>
-            )}
-          </div>
+              </div>
+            </>
+          )}
 
           {/* Status bar */}
           <footer

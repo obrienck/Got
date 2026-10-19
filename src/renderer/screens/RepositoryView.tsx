@@ -23,6 +23,7 @@ import SynthRepositoryView from '../src/components/repository/SynthRepositoryVie
 import { GRAPH_COLORS } from '../src/components/repository/graph-geometry'
 import type { RepositoryViewContentProps } from '../src/components/repository/types'
 import { useGraphOperations } from '../src/hooks/useGraphOperations'
+import { useStashActions } from '../src/hooks/useStashActions'
 
 interface RepositoryViewProps {
   repoPath: string
@@ -210,6 +211,8 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     onSuccess: invalidateQueries
   })
 
+  const { saveMutation: stashSaveMutation } = useStashActions(repoPath)
+
   // --- Derived data from REAL status ---
 
   const currentBranch = statusData?.current || '...'
@@ -336,6 +339,7 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     isFetching,
     pullMutation,
     pushMutation,
+    stashSaveMutation,
     isLoadingLog,
     logData: displayLogData,
     search,

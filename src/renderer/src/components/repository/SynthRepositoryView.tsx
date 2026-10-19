@@ -5,7 +5,7 @@
 // their normal styling — they're complex components the Stitch mockup
 // didn't cover, and they still read fine inside the retro shell.
 
-import React from 'react'
+import React, { useMemo } from 'react'
 import { Terminal, Plus, Loader2, Settings, Save } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { initialsFor, avatarColorFor } from '../../lib/avatar'
@@ -15,7 +15,13 @@ import FileTree from '../FileTree'
 import DiffView from '../DiffView'
 import BlameView from '../BlameView'
 import ThemeToggle from '../ThemeToggle'
-import { laneX, edgeY, edgePath, ROW_HEIGHT } from './graph-geometry'
+import { useVirtualRows } from '../../lib/use-virtual-rows'
+import GraphLayer from './GraphLayer'
+import GraphRefChips from './GraphRefChips'
+import OperationBanner from './OperationBanner'
+import GraphOperationOverlays from './GraphOperationOverlays'
+import { parseRefs } from '../../lib/graph-operations'
+import { ROW_HEIGHT } from './graph-geometry'
 import type { RepositoryViewContentProps } from './types'
 
 const TABS = ['Graph', 'Files', 'Blame']
@@ -49,12 +55,15 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
     pushMutation,
     isLoadingLog,
     logData,
-    graphCommits,
+    hasMoreCommits,
+    isFetchingMoreCommits,
+    loadMoreCommits,
     graphLayout,
     graphWidth,
     selectedCommit,
     setSelectedCommit,
     setViewingCommitHash,
+    operations,
     filesTabDiff,
     isLoadingFilesTabDiff,
     blameLines,
@@ -66,6 +75,18 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
     unstageMutation,
     userConfig
   } = props
+
+  // Only the commit rows on screen (plus overscan) are rendered.
+  const commits: any[] = useMemo(() => logData?.all || [], [logData])
+  const selectedRow = useMemo(
+    () => (selectedCommit ? commits.findIndex((c) => c.hash === selectedCommit) : -1),
+    [commits, selectedCommit]
+  )
+  const { scrollRef, rowsRef, onScroll, first, last } = useVirtualRows({
+    rowCount: commits.length,
+    rowHeight: ROW_HEIGHT,
+    onNearEnd: hasMoreCommits ? loadMoreCommits : undefined
+  })
 
   return (
     <div
@@ -151,6 +172,8 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
           </button>
         </div>
       </div>
+
+      <OperationBanner operations={operations} skin="synth" />
 
       {/* Main Content Area */}
       <div className="flex flex-1 overflow-hidden">
@@ -257,7 +280,7 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
                   </div>
                 </div>
               ) : (
-                <div className="h-full overflow-y-auto">
+                <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto">
                   <table className="w-full border-collapse text-left text-xs">
                     <thead
                       className="sticky top-0 z-10"
@@ -286,47 +309,24 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
                       <tr>
                         <td colSpan={5} className="p-0">
                           <div
+                            ref={rowsRef}
                             className="relative"
-                            style={{ height: graphCommits.length * ROW_HEIGHT }}
+                            style={{ height: commits.length * ROW_HEIGHT }}
                           >
-                            <svg
+                            <GraphLayer
+                              layout={graphLayout}
+                              first={first}
+                              last={last}
                               width={graphWidth}
-                              height={graphCommits.length * ROW_HEIGHT}
-                              className="absolute top-0 left-0 pointer-events-none"
+                              rowCount={commits.length}
+                              selectedRow={selectedRow}
+                              strokeWidth={2.5}
+                              nodeStroke="#0d0221"
                               style={{ filter: 'drop-shadow(0 0 3px rgba(0,240,255,0.5))' }}
-                            >
-                              {graphLayout.edges.map((e, i) => (
-                                <path
-                                  key={i}
-                                  d={edgePath(
-                                    laneX(e.fromCol),
-                                    edgeY(e.row, e.fromEdge),
-                                    laneX(e.toCol),
-                                    edgeY(e.row, e.toEdge)
-                                  )}
-                                  stroke={e.color}
-                                  strokeWidth={2.5}
-                                  fill="none"
-                                />
-                              ))}
-                              {graphLayout.nodes.map((n) => {
-                                const commit = logData?.all?.[n.row]
-                                const isSelected = !!commit && selectedCommit === commit.hash
-                                return (
-                                  <circle
-                                    key={n.row}
-                                    cx={laneX(n.col)}
-                                    cy={edgeY(n.row, 'center')}
-                                    r={isSelected ? 5.5 : 4}
-                                    fill={n.color}
-                                    stroke="#0d0221"
-                                    strokeWidth={2.5}
-                                  />
-                                )
-                              })}
-                            </svg>
+                            />
 
-                            {logData?.all?.map((commit: any, i: number) => {
+                            {commits.slice(first, last + 1).map((commit: any, offset: number) => {
+                              const i = first + offset
                               const isSelected = selectedCommit === commit.hash
                               const commitDate = commit.date
                                 ? new Date(commit.date).toLocaleDateString('en-US', {
@@ -341,21 +341,41 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
                                   key={commit.hash}
                                   onClick={() => setSelectedCommit(commit.hash)}
                                   onDoubleClick={() => setViewingCommitHash(commit.hash)}
-                                  title="Double-click to view commit details"
+                                  onContextMenu={(e) => {
+                                    setSelectedCommit(commit.hash)
+                                    operations.openContextMenu(e, {
+                                      kind: 'commit',
+                                      hash: commit.hash,
+                                      refs: parseRefs(commit.refs, operations.localBranches)
+                                    })
+                                  }}
+                                  onDragOver={(e) => operations.dragOverTarget(e, commit.hash)}
+                                  onDrop={(e) =>
+                                    operations.dropOnTarget(e, {
+                                      kind: 'commit',
+                                      hash: commit.hash,
+                                      refs: parseRefs(commit.refs, operations.localBranches)
+                                    })
+                                  }
+                                  title="Double-click to view commit details · right-click to merge or rebase"
                                   style={{ height: ROW_HEIGHT, top: i * ROW_HEIGHT }}
                                   className={cn(
                                     'absolute left-0 right-0 flex items-center border-b border-[#3c2e50]/70 cursor-pointer transition-colors',
-                                    isSelected ? 'bg-[#ff007f]/10' : 'hover:bg-[#ff007f]/5'
+                                    operations.dropHover === commit.hash
+                                      ? 'bg-[#00f0ff]/15 outline outline-1 outline-[#00f0ff]/70'
+                                      : isSelected
+                                        ? 'bg-[#ff007f]/10'
+                                        : 'hover:bg-[#ff007f]/5'
                                   )}
                                 >
                                   <div style={{ width: graphWidth }} className="shrink-0 h-full" />
                                   <div className="min-w-0 flex-1 px-4">
                                     <div className="flex min-w-0 items-center gap-2">
-                                      {commit.refs && (
-                                        <span className="shrink-0 truncate rounded border border-[#ff007f]/70 bg-[#ff007f]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#ff007f]">
-                                          {commit.refs.replace('HEAD -> ', '')}
-                                        </span>
-                                      )}
+                                      <GraphRefChips
+                                        decoration={commit.refs}
+                                        operations={operations}
+                                        skin="synth"
+                                      />
                                       <span
                                         className={cn(
                                           'min-w-0 flex-1 truncate',
@@ -385,6 +405,12 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
                       </tr>
                     </tbody>
                   </table>
+                  {isFetchingMoreCommits && (
+                    <div className="flex items-center justify-center gap-2 py-3 text-xs text-[#ac878f]">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00f0ff]" />
+                      Loading more commits...
+                    </div>
+                  )}
                 </div>
               ))}
 
@@ -595,6 +621,7 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
           )}
         </aside>
       </div>
+      <GraphOperationOverlays operations={operations} skin="synth" />
     </div>
   )
 }

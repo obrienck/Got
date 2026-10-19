@@ -2,7 +2,7 @@
 // The standard (non-synthwave) repository view: top bar + left sidebar +
 // commit graph + right panel.
 
-import React from 'react'
+import React, { useMemo } from 'react'
 import {
   GitPullRequest,
   ArrowDownToLine,
@@ -22,7 +22,13 @@ import DiffView from '../DiffView'
 import BlameView from '../BlameView'
 import ThemeToggle from '../ThemeToggle'
 import gotLogo from '../../assets/got-logo-transparent.png'
-import { laneX, edgeY, edgePath, ROW_HEIGHT } from './graph-geometry'
+import { useVirtualRows } from '../../lib/use-virtual-rows'
+import GraphLayer from './GraphLayer'
+import GraphRefChips from './GraphRefChips'
+import OperationBanner from './OperationBanner'
+import GraphOperationOverlays from './GraphOperationOverlays'
+import { parseRefs } from '../../lib/graph-operations'
+import { ROW_HEIGHT } from './graph-geometry'
 import type { RepositoryViewContentProps } from './types'
 
 // --- Inline UI Components (shadcn-like) ---
@@ -139,12 +145,15 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
     pushMutation,
     isLoadingLog,
     logData,
-    graphCommits,
+    hasMoreCommits,
+    isFetchingMoreCommits,
+    loadMoreCommits,
     graphLayout,
     graphWidth,
     selectedCommit,
     setSelectedCommit,
     setViewingCommitHash,
+    operations,
     filesTabDiff,
     isLoadingFilesTabDiff,
     blameLines,
@@ -156,6 +165,18 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
     unstageMutation,
     userConfig
   } = props
+
+  // Only the commit rows on screen (plus overscan) are rendered.
+  const commits: any[] = useMemo(() => logData?.all || [], [logData])
+  const selectedRow = useMemo(
+    () => (selectedCommit ? commits.findIndex((c) => c.hash === selectedCommit) : -1),
+    [commits, selectedCommit]
+  )
+  const { scrollRef, rowsRef, onScroll, first, last } = useVirtualRows({
+    rowCount: commits.length,
+    rowHeight: ROW_HEIGHT,
+    onNearEnd: hasMoreCommits ? loadMoreCommits : undefined
+  })
 
   return (
     <div className="dark flex h-screen w-full flex-col bg-[#0f0f12] text-slate-300 font-sans selection:bg-indigo-500/30">
@@ -252,6 +273,8 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
         </div>
       </div>
 
+      <OperationBanner operations={operations} skin="normal" />
+
       {/* Main Content Area */}
       <div className="flex flex-1 overflow-hidden">
         {/* Left Sidebar */}
@@ -342,7 +365,11 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
                   </div>
                 </div>
               ) : (
-                <ScrollArea className="h-full">
+                <div
+                  ref={scrollRef}
+                  onScroll={onScroll}
+                  className="h-full overflow-y-auto overflow-x-hidden"
+                >
                   {/* Column header */}
                   <div className="sticky top-0 z-10 flex bg-[#0f0f12]/95 backdrop-blur shadow-[0_1px_0_#2d2d35] text-left text-[13px]">
                     <div
@@ -364,44 +391,24 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
                   </div>
 
                   {/* Rows, with the ancestry graph rendered as one SVG overlay behind them */}
-                  <div className="relative font-mono tracking-tight text-[13px]">
-                    <svg
+                  <div
+                    ref={rowsRef}
+                    className="relative font-mono tracking-tight text-[13px]"
+                    style={{ height: commits.length * ROW_HEIGHT }}
+                  >
+                    <GraphLayer
+                      layout={graphLayout}
+                      first={first}
+                      last={last}
                       width={graphWidth}
-                      height={graphCommits.length * ROW_HEIGHT}
-                      className="absolute top-0 left-0 pointer-events-none"
-                    >
-                      {graphLayout.edges.map((e, i) => (
-                        <path
-                          key={i}
-                          d={edgePath(
-                            laneX(e.fromCol),
-                            edgeY(e.row, e.fromEdge),
-                            laneX(e.toCol),
-                            edgeY(e.row, e.toEdge)
-                          )}
-                          stroke={e.color}
-                          strokeWidth={2}
-                          fill="none"
-                        />
-                      ))}
-                      {graphLayout.nodes.map((n) => {
-                        const commit = logData?.all?.[n.row]
-                        const isSelected = !!commit && selectedCommit === commit.hash
-                        return (
-                          <circle
-                            key={n.row}
-                            cx={laneX(n.col)}
-                            cy={edgeY(n.row, 'center')}
-                            r={isSelected ? 5.5 : 4}
-                            fill={n.color}
-                            stroke="#0f0f12"
-                            strokeWidth={2.5}
-                          />
-                        )
-                      })}
-                    </svg>
+                      rowCount={commits.length}
+                      selectedRow={selectedRow}
+                      strokeWidth={2}
+                      nodeStroke="#0f0f12"
+                    />
 
-                    {logData?.all?.map((commit: any) => {
+                    {commits.slice(first, last + 1).map((commit: any, offset: number) => {
+                      const row = first + offset
                       const isSelected = selectedCommit === commit.hash
                       const commitDate = commit.date
                         ? new Date(commit.date).toLocaleDateString('en-US', {
@@ -417,30 +424,41 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
                           key={commit.hash}
                           onClick={() => setSelectedCommit(commit.hash)}
                           onDoubleClick={() => setViewingCommitHash(commit.hash)}
-                          title="Double-click to view commit details"
-                          style={{ height: ROW_HEIGHT }}
+                          onContextMenu={(e) => {
+                            setSelectedCommit(commit.hash)
+                            operations.openContextMenu(e, {
+                              kind: 'commit',
+                              hash: commit.hash,
+                              refs: parseRefs(commit.refs, operations.localBranches)
+                            })
+                          }}
+                          onDragOver={(e) => operations.dragOverTarget(e, commit.hash)}
+                          onDrop={(e) =>
+                            operations.dropOnTarget(e, {
+                              kind: 'commit',
+                              hash: commit.hash,
+                              refs: parseRefs(commit.refs, operations.localBranches)
+                            })
+                          }
+                          title="Double-click to view commit details · right-click to merge or rebase"
+                          style={{ height: ROW_HEIGHT, top: row * ROW_HEIGHT }}
                           className={cn(
-                            'group flex items-center cursor-pointer transition-colors border-b border-[#1e1e24]',
-                            isSelected ? 'bg-indigo-500/10' : 'hover:bg-white/[0.02]'
+                            'group absolute left-0 right-0 flex items-center cursor-pointer transition-colors border-b border-[#1e1e24]',
+                            operations.dropHover === commit.hash
+                              ? 'bg-indigo-500/25 outline outline-1 outline-indigo-400/60'
+                              : isSelected
+                                ? 'bg-indigo-500/10'
+                                : 'hover:bg-white/[0.02]'
                           )}
                         >
                           <div style={{ width: graphWidth }} className="shrink-0 h-full" />
                           <div className="flex-1 min-w-0 px-4 text-slate-200">
                             <div className="flex items-center gap-2 min-w-0">
-                              {commit.refs && (
-                                <span
-                                  className={cn(
-                                    'max-w-[160px] shrink-0 truncate rounded px-1.5 py-0.5 text-[10px] font-sans font-bold',
-                                    commit.refs.includes('main') || commit.refs.includes('master')
-                                      ? 'bg-purple-500/20 text-purple-300'
-                                      : commit.refs.includes('feature')
-                                        ? 'bg-cyan-500/20 text-cyan-300'
-                                        : 'bg-rose-500/20 text-rose-300'
-                                  )}
-                                >
-                                  {commit.refs.replace('HEAD -> ', '')}
-                                </span>
-                              )}
+                              <GraphRefChips
+                                decoration={commit.refs}
+                                operations={operations}
+                                skin="normal"
+                              />
                               <span
                                 className={cn(
                                   'min-w-0 flex-1 truncate',
@@ -464,7 +482,13 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
                       )
                     })}
                   </div>
-                </ScrollArea>
+                  {isFetchingMoreCommits && (
+                    <div className="flex items-center justify-center gap-2 py-3 text-xs text-slate-500">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-400" />
+                      Loading more commits...
+                    </div>
+                  )}
+                </div>
               ))}
 
             {activeTab === 'Files' && (
@@ -654,6 +678,7 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
           )}
         </div>
       </div>
+      <GraphOperationOverlays operations={operations} skin="normal" />
     </div>
   )
 }

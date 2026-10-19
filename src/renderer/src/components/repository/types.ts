@@ -3,10 +3,11 @@
 // both skins render the exact same live data and drive the same mutations.
 
 import type { UseMutationResult } from '@tanstack/react-query'
-import type { CommitGraphLayout, GraphCommit } from '../../lib/commit-graph'
+import type { CommitGraphLayout } from '../../lib/commit-graph'
 import type { DiffFile } from '../../lib/diff-parser'
 import type { BlameLine } from '../../lib/blame-parser'
 import type { AppTheme } from '../../context/ThemeContext'
+import type { GraphOperations } from '../../hooks/useGraphOperations'
 
 export interface RepositoryViewContentProps {
   repoPath: string
@@ -50,12 +51,17 @@ export interface RepositoryViewContentProps {
   // Graph tab
   isLoadingLog: boolean
   logData: any
-  graphCommits: GraphCommit[]
+  // Paged history: more commits exist beyond the loaded window
+  hasMoreCommits: boolean
+  isFetchingMoreCommits: boolean
+  loadMoreCommits: () => void
   graphLayout: CommitGraphLayout
   graphWidth: number
   selectedCommit: string | null
   setSelectedCommit: (hash: string | null) => void
   setViewingCommitHash: (hash: string | null) => void
+  // Merge/rebase from the graph and the in-progress operation banner
+  operations: GraphOperations
 
   // Files tab
   filesTabDiff: DiffFile[]

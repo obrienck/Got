@@ -22,6 +22,9 @@ interface VirtualRows {
   // Attach to the element the rows are positioned in (may sit below a header)
   rowsRef: (el: HTMLDivElement | null) => void
   onScroll: () => void
+  // Scrolls just enough to bring a row fully into view (centred if it was
+  // far off screen)
+  scrollToRow: (row: number) => void
   // Inclusive range of rows to render
   first: number
   last: number
@@ -68,10 +71,44 @@ export function useVirtualRows({
     return () => observer.disconnect()
   }, [scrollEl, rowsEl, update])
 
+  const scrollToRow = useCallback(
+    (row: number) => {
+      if (!scrollEl || !rowsEl || row < 0 || row >= rowCount) return
+      const rowsTop =
+        rowsEl.getBoundingClientRect().top -
+        scrollEl.getBoundingClientRect().top +
+        scrollEl.scrollTop
+      // Rows can sit below a sticky header, which hides the top of the viewport.
+      const visibleTop = scrollEl.scrollTop + rowsTop
+      const visibleBottom = scrollEl.scrollTop + scrollEl.clientHeight
+      const rowTop = rowsTop + row * rowHeight
+      const rowBottom = rowTop + rowHeight
+      if (rowTop >= visibleTop && rowBottom <= visibleBottom) return
+
+      const nearby =
+        rowBottom > visibleTop - scrollEl.clientHeight &&
+        rowTop < visibleBottom + scrollEl.clientHeight
+      if (nearby) {
+        scrollEl.scrollBy({
+          top: rowTop < visibleTop ? rowTop - visibleTop : rowBottom - visibleBottom
+        })
+      } else {
+        scrollEl.scrollTo({
+          top: rowTop - rowsTop - (scrollEl.clientHeight - rowsTop - rowHeight) / 2
+        })
+      }
+      // Programmatic scrolls fire onScroll too, but re-measure now so the
+      // target row renders in the same frame.
+      update()
+    },
+    [scrollEl, rowsEl, rowCount, rowHeight, update]
+  )
+
   return {
     scrollRef,
     rowsRef,
     onScroll: update,
+    scrollToRow,
     first: range.first,
     // The list can shrink (e.g. after a refetch) before the next measurement.
     last: Math.min(range.last, rowCount - 1)

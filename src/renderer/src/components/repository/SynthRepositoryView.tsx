@@ -16,11 +16,13 @@ import DiffView from '../DiffView'
 import BlameView from '../BlameView'
 import ThemeToggle from '../ThemeToggle'
 import { useVirtualRows } from '../../lib/use-virtual-rows'
+import { useSearchScroll } from '../../lib/use-commit-search'
 import GraphLayer from './GraphLayer'
 import GraphRefChips from './GraphRefChips'
 import OperationBanner from './OperationBanner'
 import GraphOperationOverlays from './GraphOperationOverlays'
 import { parseRefs } from '../../lib/graph-operations'
+import GraphSearchBar from './GraphSearchBar'
 import { ROW_HEIGHT } from './graph-geometry'
 import type { RepositoryViewContentProps } from './types'
 
@@ -55,6 +57,8 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
     pushMutation,
     isLoadingLog,
     logData,
+    search,
+    searchInputRef,
     hasMoreCommits,
     isFetchingMoreCommits,
     loadMoreCommits,
@@ -82,11 +86,12 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
     () => (selectedCommit ? commits.findIndex((c) => c.hash === selectedCommit) : -1),
     [commits, selectedCommit]
   )
-  const { scrollRef, rowsRef, onScroll, first, last } = useVirtualRows({
+  const { scrollRef, rowsRef, onScroll, scrollToRow, first, last } = useVirtualRows({
     rowCount: commits.length,
     rowHeight: ROW_HEIGHT,
     onNearEnd: hasMoreCommits ? loadMoreCommits : undefined
   })
+  useSearchScroll(search, selectedRow, scrollToRow)
 
   return (
     <div
@@ -270,6 +275,10 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
             )}
           </div>
 
+          {activeTab === 'Graph' && !isLoadingLog && (
+            <GraphSearchBar search={search} inputRef={searchInputRef} skin="synth" />
+          )}
+
           <div className="flex-1 overflow-hidden relative">
             {activeTab === 'Graph' &&
               (isLoadingLog ? (
@@ -365,7 +374,8 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
                                       ? 'bg-[#00f0ff]/15 outline outline-1 outline-[#00f0ff]/70'
                                       : isSelected
                                         ? 'bg-[#ff007f]/10'
-                                        : 'hover:bg-[#ff007f]/5'
+                                        : 'hover:bg-[#ff007f]/5',
+                                    search.isDimmed(i) && 'opacity-35'
                                   )}
                                 >
                                   <div style={{ width: graphWidth }} className="shrink-0 h-full" />

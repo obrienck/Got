@@ -9,6 +9,7 @@ import { Loader2, Server, RefreshCw, ArrowLeft } from 'lucide-react'
 import { useRepoContext } from '../src/context/RepoContext'
 import { useAppTheme } from '../src/context/ThemeContext'
 import { buildCommitGraph, type GraphCommit } from '../src/lib/commit-graph'
+import { useCommitSearch } from '../src/lib/use-commit-search'
 import { cn } from '../src/lib/cn'
 import { DRAG_REGION } from '../src/lib/platform'
 import { parseDiff } from '../src/lib/diff-parser'
@@ -130,6 +131,31 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
   const graphLayout = useMemo(() => buildCommitGraph(graphCommits, GRAPH_COLORS), [graphCommits])
   const graphWidth = Math.max(96, graphLayout.laneCount * 18 + 18)
 
+  // --- Search: highlight or filter the loaded commits, or search full history ---
+
+  const loadedCommits: any[] = useMemo(() => logData?.all || [], [logData])
+  const {
+    search,
+    inputRef: searchInputRef,
+    displayCommits,
+    displayLayout,
+    displayGraphWidth
+  } = useCommitSearch({
+    repoPath,
+    commits: loadedCommits,
+    hasMoreCommits,
+    graphLayout,
+    graphWidth,
+    selectedCommit,
+    setSelectedCommit,
+    activeTab,
+    setActiveTab
+  })
+  const displayLogData = useMemo(
+    () => (displayCommits === loadedCommits ? logData : { ...logData, all: displayCommits }),
+    [displayCommits, loadedCommits, logData]
+  )
+
   // --- Mutations ---
 
   const invalidateQueries = () => {
@@ -249,8 +275,11 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     )
   }
 
+  // Full-history search results may be commits the graph hasn't loaded, so
+  // look in the displayed list too.
   const viewingCommit = viewingCommitHash
-    ? logData?.all?.find((c: any) => c.hash === viewingCommitHash)
+    ? (logData?.all?.find((c: any) => c.hash === viewingCommitHash) ??
+      displayCommits.find((c: any) => c.hash === viewingCommitHash))
     : null
   if (viewingCommit) {
     return (
@@ -299,12 +328,15 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     pullMutation,
     pushMutation,
     isLoadingLog,
-    logData,
-    hasMoreCommits,
+    logData: displayLogData,
+    search,
+    searchInputRef,
+    // A filtered list is complete as shown; scrolling it mustn't page in history.
+    hasMoreCommits: hasMoreCommits && !search.isFiltered,
     isFetchingMoreCommits,
     loadMoreCommits,
-    graphLayout,
-    graphWidth,
+    graphLayout: displayLayout,
+    graphWidth: displayGraphWidth,
     selectedCommit,
     setSelectedCommit,
     setViewingCommitHash,

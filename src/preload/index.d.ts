@@ -1,6 +1,7 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { CoderWorkspace } from '../shared/coder-workspace'
 import type { OperationResult, OperationState } from '../shared/operation-state'
+import type { CommitSearchField } from '../shared/commit-search'
 
 declare global {
   interface Window {
@@ -38,6 +39,8 @@ declare global {
       // Git operations
       status: (repoPath: string) => Promise<any>
       log: (repoPath: string, options?: any) => Promise<any>
+      // Full-history search; same result shape as log()
+      searchCommits: (repoPath: string, query: string, field: CommitSearchField) => Promise<any>
       stage: (repoPath: string, files: string[]) => Promise<any>
       unstage: (repoPath: string, files: string[]) => Promise<any>
       commit: (repoPath: string, message: string, files?: string[]) => Promise<any>

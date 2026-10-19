@@ -8,6 +8,7 @@ import type { DiffFile } from '../../lib/diff-parser'
 import type { BlameLine } from '../../lib/blame-parser'
 import type { AppTheme } from '../../context/ThemeContext'
 import type { GraphOperations } from '../../hooks/useGraphOperations'
+import type { CommitSearch } from '../../lib/use-commit-search'
 
 export interface RepositoryViewContentProps {
   repoPath: string
@@ -48,9 +49,12 @@ export interface RepositoryViewContentProps {
   pullMutation: UseMutationResult<unknown, Error, void>
   pushMutation: UseMutationResult<unknown, Error, void>
 
-  // Graph tab
+  // Graph tab. While searching in filter mode, logData/graphLayout/graphWidth
+  // describe the filtered list rather than the full loaded history.
   isLoadingLog: boolean
   logData: any
+  search: CommitSearch
+  searchInputRef: React.RefObject<HTMLInputElement | null>
   // Paged history: more commits exist beyond the loaded window
   hasMoreCommits: boolean
   isFetchingMoreCommits: boolean

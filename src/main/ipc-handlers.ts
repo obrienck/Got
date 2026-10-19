@@ -11,6 +11,7 @@ import {
   isLegacySshLocation,
   parseRepoLocation
 } from '../shared/repo-location'
+import type { CommitSearchField } from '../shared/commit-search'
 import { checkConnection, friendlyCoderError, runRemote, shellQuote } from './ssh'
 import { listWorkspaces, startWorkspace } from './coder'
 
@@ -233,6 +234,14 @@ export function setupIpcHandlers(): void {
     const result = await repoManager.getRepo(repoPath).log(options || {})
     return toPlain(result)
   })
+
+  ipcMain.handle(
+    'git:searchCommits',
+    async (_, repoPath: string, query: string, field: CommitSearchField) => {
+      const result = await repoManager.getRepo(repoPath).searchCommits(query, field)
+      return toPlain(result)
+    }
+  )
 
   ipcMain.handle('git:stage', async (_, repoPath: string, files: string[]) => {
     return repoManager.getRepo(repoPath).stage(files)

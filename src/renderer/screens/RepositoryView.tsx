@@ -128,6 +128,16 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
   )
 
   const graphLayout = useMemo(() => buildCommitGraph(graphCommits, GRAPH_COLORS), [graphCommits])
+  // HEAD's commit, from the `HEAD` / `HEAD -> branch` decoration
+  const headHash: string | null = useMemo(
+    () =>
+      (logData?.all || []).find((c: any) =>
+        String(c.refs || '')
+          .split(',')
+          .some((r: string) => r.trim() === 'HEAD' || r.trim().startsWith('HEAD -> '))
+      )?.hash ?? null,
+    [logData]
+  )
   const graphWidth = Math.max(96, graphLayout.laneCount * 18 + 18)
 
   // --- Mutations ---
@@ -201,7 +211,9 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     repoPath,
     currentBranch: statusData && !statusData.detached ? statusData.current || null : null,
     localBranches: branches,
-    isRemote: !!repoHostLabel(repoPath)
+    isRemote: !!repoHostLabel(repoPath),
+    commits: graphCommits,
+    headHash
   })
 
   const branchColors: Record<string, string> = {}

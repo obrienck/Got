@@ -4,6 +4,7 @@ import {
   groupNeedsMessage,
   planGroups,
   validatePlan,
+  withGroupMessages,
   type RebaseCommit,
   type RebasePlanEntry
 } from './interactive-rebase'
@@ -76,5 +77,21 @@ describe('validatePlan', () => {
     expect(validatePlan(plan('pick', 'pick', 'pick', 'pick').slice(1), expected)).toMatch(
       /every commit/
     )
+  })
+})
+
+describe('withGroupMessages', () => {
+  const commits = new Map<string, RebaseCommit>(
+    ['one', 'two', 'three'].map((m, i) => [
+      hashes[i],
+      { hash: hashes[i], subject: m, message: m, author: 'x', date: '' }
+    ])
+  )
+
+  it('fills defaults only where a message is needed, preferring edits', () => {
+    const entries = plan('pick', 'squash', 'reword')
+    const result = withGroupMessages(entries, { [hashes[2]]: 'edited' }, commits)
+    expect(result.map((e) => e.message)).toEqual(['one\n\ntwo', undefined, 'edited'])
+    expect(withGroupMessages(plan('pick', 'fixup', 'pick'), {}, commits)[0].message).toBeUndefined()
   })
 })

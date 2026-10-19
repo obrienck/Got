@@ -11,6 +11,7 @@ import { Repository } from './git-service'
 import { REBASE_STATE_DIR, buildInteractiveRebase, writeFilesScript } from './interactive-rebase'
 import { remoteGitCommand } from './ssh'
 import type { RebasePlanEntry } from '../shared/interactive-rebase'
+import type { OperationResult } from '../shared/operation-state'
 
 let dirs: string[] = []
 
@@ -58,7 +59,11 @@ const subjects = (dir: string, base: string): string[] =>
   git(dir, 'log', '--reverse', '--format=%s', `${base}..HEAD`).split('\n').filter(Boolean)
 const fullMessage = (dir: string, rev = 'HEAD'): string => git(dir, 'log', '-1', '--format=%B', rev)
 
-async function run(dir: string, base: string, entries: RebasePlanEntry[]) {
+async function run(
+  dir: string,
+  base: string,
+  entries: RebasePlanEntry[]
+): Promise<OperationResult> {
   const repo = open(dir)
   const info = await repo.getInteractiveRebaseInfo(base)
   return repo.interactiveRebase(base, info.head, entries)

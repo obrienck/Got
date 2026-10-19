@@ -13,6 +13,7 @@ import {
 } from '../shared/repo-location'
 import { checkConnection, friendlyCoderError, runRemote, shellQuote } from './ssh'
 import { listWorkspaces, startWorkspace } from './coder'
+import type { RebasePlanEntry } from '../shared/interactive-rebase'
 
 // Handle ESM/CJS interop — electron-store v11 is ESM-only
 const Store = (StoreModule as any).default || StoreModule
@@ -329,6 +330,17 @@ export function setupIpcHandlers(): void {
   ipcMain.handle('git:skipOperation', async (_, repoPath: string) => {
     return repoManager.getRepo(repoPath).skipOperation()
   })
+
+  ipcMain.handle('git:getInteractiveRebaseInfo', async (_, repoPath: string, base: string) => {
+    return repoManager.getRepo(repoPath).getInteractiveRebaseInfo(base)
+  })
+
+  ipcMain.handle(
+    'git:interactiveRebase',
+    async (_, repoPath: string, base: string, head: string, entries: RebasePlanEntry[]) => {
+      return repoManager.getRepo(repoPath).interactiveRebase(base, head, entries)
+    }
+  )
 
   ipcMain.handle('git:markResolved', async (_, repoPath: string, files: string[]) => {
     return repoManager.getRepo(repoPath).markResolved(files)

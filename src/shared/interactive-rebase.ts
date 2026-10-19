@@ -109,3 +109,20 @@ export function validatePlan(entries: RebasePlanEntry[], expected: string[]): st
   }
   return null
 }
+
+/** The plan to send: each group head that needs a message gets the one the
+ *  user typed (`edited`, by head hash) or the default; nothing else carries
+ *  a message. */
+export function withGroupMessages(
+  entries: Pick<RebasePlanEntry, 'hash' | 'action'>[],
+  edited: Record<string, string>,
+  commitsByHash: Map<string, RebaseCommit>
+): RebasePlanEntry[] {
+  const plan: RebasePlanEntry[] = entries.map(({ hash, action }) => ({ hash, action }))
+  for (const group of planGroups(plan)) {
+    if (!groupNeedsMessage(group, plan)) continue
+    const head = plan[group.head]
+    head.message = edited[head.hash] ?? defaultGroupMessage(group, plan, commitsByHash)
+  }
+  return plan
+}

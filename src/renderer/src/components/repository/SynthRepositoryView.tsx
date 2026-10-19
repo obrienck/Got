@@ -45,6 +45,8 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
     branchColors,
     checkoutMutation,
     setShowBranchManager,
+    fetchNow,
+    isFetching,
     pullMutation,
     pushMutation,
     isLoadingLog,
@@ -99,6 +101,19 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
           </button>
           <div className="h-6 w-px bg-[#5c3f46]" />
           <div className={cn('flex gap-2', NO_DRAG)}>
+            <button
+              onClick={fetchNow}
+              disabled={isFetching}
+              title="Fetch all remotes"
+              className="flex items-center gap-1.5 rounded border border-[#fde400]/40 bg-[#211536] px-3 py-1 text-xs text-[#fff9c4] transition-all hover:bg-[#302445] disabled:opacity-60"
+            >
+              {isFetching ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <span className="text-[#fde400]">↻</span>
+              )}
+              Fetch
+            </button>
             <button
               onClick={() => pullMutation.mutate()}
               disabled={pullMutation.isPending}

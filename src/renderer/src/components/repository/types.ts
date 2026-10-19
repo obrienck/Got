@@ -43,7 +43,9 @@ export interface RepositoryViewContentProps {
   checkoutMutation: UseMutationResult<unknown, Error, string>
   setShowBranchManager: (show: boolean) => void
 
-  // Pull/push
+  // Fetch/pull/push
+  fetchNow: () => void
+  isFetching: boolean
   pullMutation: UseMutationResult<unknown, Error, void>
   pushMutation: UseMutationResult<unknown, Error, void>
 

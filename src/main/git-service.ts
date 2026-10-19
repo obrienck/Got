@@ -1,4 +1,4 @@
-import { simpleGit, SimpleGit, StatusResult, LogResult } from 'simple-git'
+import { simpleGit, SimpleGit, SimpleGitOptions, StatusResult, LogResult } from 'simple-git'
 import { readdir } from 'fs/promises'
 import { homedir } from 'os'
 import { join, posix } from 'path'
@@ -12,8 +12,16 @@ export interface DirEntry {
   isIgnored: boolean
 }
 
+// A background fetch that produces no output for this long is assumed to be
+// stuck (e.g. ssh waiting on a passphrase prompt nobody will answer) and killed.
+const FETCH_STALL_TIMEOUT_MS = 60_000
+
 export class Repository {
   private git: SimpleGit
+  // Kept so fetch() can build its own instance with a stall timeout
+  private gitOptions: Partial<SimpleGitOptions>
+  private gitEnv: Record<string, string | undefined>
+  private inFlightFetch: Promise<any> | null = null
   /** Absolute repo root — inside the workspace for Coder repos. */
   public path: string
   /** Set for repos in a Coder workspace; every git call then runs over ssh. */
@@ -28,39 +36,41 @@ export class Repository {
       // simple-git spawns our shim (Electron running as plain Node) as if it
       // were git; the shim forwards argv over ssh to `git` in the workspace.
       // baseDir only needs to exist locally — the real cwd is GOT_REMOTE_CWD.
-      this.git = simpleGit({
+      this.gitOptions = {
         baseDir: homedir(),
         binary: [process.execPath, join(__dirname, 'ssh-git-shim.js')],
         // Install paths can contain spaces, which simple-git's binary check rejects
         unsafe: { allowUnsafeCustomBinary: true },
         maxConcurrentProcesses: 6,
         config: []
-      })
-      this.git.env({
+      }
+      this.gitEnv = {
         ...process.env,
         ELECTRON_RUN_AS_NODE: '1',
         GOT_CODER_WORKSPACE: location.workspace,
         GOT_REMOTE_CWD: location.path
-      })
+      }
+      this.git = simpleGit(this.gitOptions).env(this.gitEnv)
       return
     }
 
-    this.git = simpleGit({
+    this.gitOptions = {
       baseDir: location.path,
       binary: bundledGitPath || 'git',
       maxConcurrentProcesses: 6,
       config: []
-    })
+    }
 
     // Use the system credential helper (e.g. macOS Keychain) instead of
     // prompting for credentials on the terminal.  GIT_TERMINAL_PROMPT=0
     // prevents git from blocking on stdin, and an empty GIT_ASKPASS forces
     // it to fall through to the credential.helper configured in gitconfig.
-    this.git.env({
+    this.gitEnv = {
       ...process.env,
       GIT_TERMINAL_PROMPT: '0',
       GIT_ASKPASS: ''
-    })
+    }
+    this.git = simpleGit(this.gitOptions).env(this.gitEnv)
   }
 
   async status(): Promise<StatusResult> {
@@ -89,6 +99,22 @@ export class Repository {
       await this.git.add(files)
     }
     return this.git.commit(message)
+  }
+
+  /** `git fetch --all --prune`. Concurrent callers (the background timer and
+   *  the toolbar button) share one run instead of racing on the same refs. */
+  fetch(): Promise<any> {
+    if (!this.inFlightFetch) {
+      const fetchGit = simpleGit({
+        ...this.gitOptions,
+        timeout: { block: FETCH_STALL_TIMEOUT_MS }
+      }).env(this.gitEnv)
+      // simple-git returns a thenable without .finally — wrap it in a real Promise
+      this.inFlightFetch = Promise.resolve(fetchGit.fetch(['--all', '--prune'])).finally(() => {
+        this.inFlightFetch = null
+      })
+    }
+    return this.inFlightFetch
   }
 
   async pull(): Promise<any> {

@@ -5,9 +5,10 @@
 
 import { useState, useMemo, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Server, RefreshCw, ArrowLeft } from 'lucide-react'
+import { Loader2, Server, RefreshCw, ArrowLeft, X, CloudOff } from 'lucide-react'
 import { useRepoContext } from '../src/context/RepoContext'
 import { useAppTheme } from '../src/context/ThemeContext'
+import { useRepoAutoRefresh } from '../src/hooks/useRepoAutoRefresh'
 import { buildCommitGraph, type GraphCommit } from '../src/lib/commit-graph'
 import { cn } from '../src/lib/cn'
 import { DRAG_REGION } from '../src/lib/platform'
@@ -39,6 +40,10 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
   const [viewingCommitHash, setViewingCommitHash] = useState<string | null>(null)
   const [showBranchManager, setShowBranchManager] = useState(false)
 
+  // File watching (local repos) + periodic background fetch
+  const { isWatching, fetchNow, isFetching, fetchError, dismissFetchError } =
+    useRepoAutoRefresh(repoPath)
+
   // --- TanStack Queries (REAL data from window.gitAPI) ---
 
   const {
@@ -50,7 +55,9 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
   } = useQuery({
     queryKey: ['status', repoPath],
     queryFn: () => window.gitAPI.status(repoPath),
-    refetchInterval: 5000 // Auto-refresh status every 5s
+    // Watched repos refresh on change events; polling is only a safety net
+    // there. Coder repos (and local ones whose watcher failed) poll every 5s.
+    refetchInterval: isWatching ? 30_000 : 5000
   })
 
   const { data: logData, isLoading: isLoadingLog } = useQuery({
@@ -259,6 +266,8 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     branchColors,
     checkoutMutation,
     setShowBranchManager,
+    fetchNow,
+    isFetching,
     pullMutation,
     pushMutation,
     isLoadingLog,
@@ -281,9 +290,34 @@ export default function RepositoryView({ repoPath }: RepositoryViewProps) {
     userConfig
   }
 
-  return theme === 'synth' ? (
-    <SynthRepositoryView {...contentProps} />
-  ) : (
-    <NormalRepositoryView {...contentProps} />
+  return (
+    <>
+      {theme === 'synth' ? (
+        <SynthRepositoryView {...contentProps} />
+      ) : (
+        <NormalRepositoryView {...contentProps} />
+      )}
+      {fetchError && (
+        // Shared by both skins; repeated background failures are suppressed
+        // in useRepoAutoRefresh so this doesn't keep popping up
+        <div
+          role="alert"
+          className="fixed bottom-4 right-4 z-50 flex max-w-sm items-start gap-3 rounded-md border border-rose-500/40 bg-[#1a1a1f] px-4 py-3 text-xs text-slate-300 shadow-lg"
+        >
+          <CloudOff className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+          <div className="min-w-0 flex-1">
+            <div className="font-semibold text-white">Fetch failed</div>
+            <div className="mt-1 line-clamp-4 break-words text-slate-400">{fetchError}</div>
+          </div>
+          <button
+            onClick={dismissFetchError}
+            title="Dismiss"
+            className="shrink-0 rounded p-0.5 text-slate-500 hover:bg-white/5 hover:text-slate-300"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+    </>
   )
 }

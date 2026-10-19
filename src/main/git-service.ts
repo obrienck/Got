@@ -1,6 +1,6 @@
 import { simpleGit, SimpleGit, SimpleGitOptions, StatusResult, LogResult } from 'simple-git'
 import { spawn } from 'child_process'
-import { readdir, readFile, stat } from 'fs/promises'
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'fs/promises'
 import { homedir } from 'os'
 import { join, posix, resolve } from 'path'
 import type { RepoLocation } from '../shared/repo-location'
@@ -21,6 +21,13 @@ import {
 } from './ssh'
 import { UndoHistory } from './undo-history'
 import { splitRemoteRef, type RemoteCheckoutResult } from '../shared/remote-branch'
+import {
+  validatePlan,
+  type InteractiveRebaseInfo,
+  type RebaseCommit,
+  type RebasePlanEntry
+} from '../shared/interactive-rebase'
+import { REBASE_STATE_DIR, buildInteractiveRebase, writeFilesScript } from './interactive-rebase'
 
 // Never let a merge/rebase/continue block on an editor. Passed as `-c` rather
 // than GIT_EDITOR so it also reaches git in Coder workspaces over ssh.
@@ -125,8 +132,11 @@ export class Repository {
     // prompting for credentials on the terminal.  GIT_TERMINAL_PROMPT=0
     // prevents git from blocking on stdin, and an empty GIT_ASKPASS forces
     // it to fall through to the credential.helper configured in gitconfig.
+    // A user's GIT_SEQUENCE_EDITOR would override the todo an interactive
+    // rebase passes as sequence.editor (Node drops undefined env values).
     this.gitEnv = {
       ...process.env,
+      GIT_SEQUENCE_EDITOR: undefined,
       GIT_TERMINAL_PROMPT: '0',
       GIT_ASKPASS: '',
       // Got has no terminal for an editor to run in; an inherited GIT_EDITOR
@@ -551,13 +561,129 @@ export class Repository {
     return { kind, conflictedFiles, step, total }
   }
 
+  // --- Interactive rebase ---
+
+  /** The commits an interactive rebase from `base` would rewrite, oldest
+   *  first. Throws (with a message for the user) if it can't be done. */
+  async getInteractiveRebaseInfo(base: string): Promise<InteractiveRebaseInfo> {
+    const { kind } = await this.getOperationState()
+    if (kind) throw new Error(`Finish or abort the ${kind} in progress first.`)
+    // simple-git resolves quietly when `symbolic-ref -q` exits 1 without output
+    const branchRef = (await this.git.raw(['symbolic-ref', '-q', 'HEAD']).catch(() => '')).trim()
+    if (!branchRef) throw new Error('Check out a branch first — HEAD is detached.')
+
+    const baseSha = (
+      await this.git.raw(['rev-parse', '--verify', `${checkRef(base)}^{commit}`])
+    ).trim()
+    const headSha = (await this.git.raw(['rev-parse', '--verify', 'HEAD^{commit}'])).trim()
+    if (baseSha === headSha)
+      throw new Error('That is the current commit — there is nothing after it to rebase.')
+    const mergeBase = (await this.git.raw(['merge-base', baseSha, headSha]).catch(() => '')).trim()
+    if (mergeBase !== baseSha) {
+      throw new Error('That commit is not in the current branch’s history.')
+    }
+    const range = `${baseSha}..${headSha}`
+    if ((await this.git.raw(['rev-list', '--merges', range])).trim()) {
+      throw new Error(
+        'The commits after this one include a merge commit. Interactive rebase over merges isn’t supported — pick a commit after the last merge.'
+      )
+    }
+    if ((await this.git.raw(['status', '--porcelain', '--untracked-files=no'])).trim()) {
+      throw new Error(
+        'Commit or stash your changes first — interactive rebase needs a clean working tree.'
+      )
+    }
+
+    const log = await this.git.raw([
+      'log',
+      '--reverse',
+      '--no-color',
+      '--format=%H%x1f%an%x1f%aI%x1f%s%x1f%B%x1e',
+      range
+    ])
+    const commits: RebaseCommit[] = log
+      .split('\x1e')
+      .map((record) => record.replace(/^\n/, ''))
+      .filter(Boolean)
+      .map((record) => {
+        const [hash, author, date, subject, message] = record.split('\x1f')
+        return { hash, author, date, subject, message: (message ?? '').replace(/\n+$/, '') }
+      })
+    return { base: baseSha, head: headSha, commits }
+  }
+
+  /** Runs `git rebase -i <base>` with Got's own todo instead of an editor.
+   *  `head` is the HEAD the plan was made against; if the branch moved since,
+   *  nothing is changed. Stops on conflicts like any other rebase. */
+  async interactiveRebase(
+    base: string,
+    head: string,
+    entries: RebasePlanEntry[]
+  ): Promise<OperationResult> {
+    const info = await this.getInteractiveRebaseInfo(base)
+    if (info.head !== head) {
+      throw new Error(
+        'The branch changed since the rebase was planned. Open it again to see the current commits.'
+      )
+    }
+    const problem = validatePlan(
+      entries,
+      info.commits.map((c) => c.hash)
+    )
+    if (problem) throw new Error(problem)
+    if (entries.some((e) => e.message?.includes('\0'))) {
+      throw new Error('Commit messages can’t contain NUL characters.')
+    }
+
+    const gitDir = (await this.git.raw(['rev-parse', '--absolute-git-dir'])).trim()
+    const stateDir = `${gitDir.replace(/\\/g, '/')}/${REBASE_STATE_DIR}`
+    const built = buildInteractiveRebase(entries, info.base, stateDir)
+    const args = ['-c', `sequence.editor=${built.sequenceEditor}`, ...built.gitArgs]
+
+    let result: OperationResult
+    if (this.workspace) {
+      const workspace = this.workspace
+      await runRemote(workspace, writeFilesScript(stateDir, built.files))
+      // GIT_SEQUENCE_EDITOR beats sequence.editor if the workspace sets it,
+      // so pass ours the same way.
+      result = await this.runOperationWith(() =>
+        runRemote(
+          workspace,
+          remoteGitCommand(this.path, args, { GIT_SEQUENCE_EDITOR: built.sequenceEditor })
+        )
+      )
+    } else {
+      await rm(stateDir, { recursive: true, force: true })
+      await mkdir(stateDir, { recursive: true })
+      for (const file of built.files) await writeFile(file.path, file.content, 'utf8')
+      result = await this.runOperation(args)
+    }
+
+    // Message files are needed until the rebase finishes; a stopped one keeps them
+    if (!result.stopped) await this.removeRebaseState(stateDir)
+    return result
+  }
+
+  private async removeRebaseState(stateDir: string): Promise<void> {
+    try {
+      if (this.workspace) await runRemote(this.workspace, `rm -rf ${shellQuote(stateDir)}`)
+      else await rm(stateDir, { recursive: true, force: true })
+    } catch {
+      // Leftovers are harmless; the next interactive rebase replaces them
+    }
+  }
+
   /** Runs a command that may stop part-way. Stopping with an operation left
    *  in progress (conflicts) resolves normally; any other failure throws. */
   private async runOperation(args: string[]): Promise<OperationResult> {
+    return this.runOperationWith(() => this.git.raw(args))
+  }
+
+  private async runOperationWith(run: () => Promise<string>): Promise<OperationResult> {
     let failure: unknown = null
     let output = ''
     try {
-      output = await this.git.raw(args)
+      output = await run()
     } catch (err) {
       failure = err
       output = err instanceof Error ? err.message : String(err)

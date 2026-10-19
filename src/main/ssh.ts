@@ -116,9 +116,17 @@ export function sshCommandArgs(workspace: string, remoteCommand: string): string
 
 /** Remote command that runs git in `cwd` without ever prompting or opening an
  *  editor. `env` keeps it working under non-POSIX login shells that lack
- *  `VAR=x cmd` syntax. */
-export function remoteGitCommand(cwd: string, gitArgs: string[]): string {
-  return `cd ${shellQuote(cwd)} && env GIT_TERMINAL_PROMPT=0 GIT_EDITOR=true git ${gitArgs.map(shellQuote).join(' ')}`
+ *  `VAR=x cmd` syntax. `extraEnv` adds variables for this one command. */
+export function remoteGitCommand(
+  cwd: string,
+  gitArgs: string[],
+  extraEnv: Record<string, string> = {}
+): string {
+  const extra = Object.entries(extraEnv).map(([name, value]) => {
+    if (!/^[A-Z_][A-Z0-9_]*$/.test(name)) throw new Error(`Invalid variable name: ${name}`)
+    return `${name}=${shellQuote(value)} `
+  })
+  return `cd ${shellQuote(cwd)} && env GIT_TERMINAL_PROMPT=0 GIT_EDITOR=true ${extra.join('')}git ${gitArgs.map(shellQuote).join(' ')}`
 }
 
 /** ssh exits 255 on connection failures, but once ControlPersist backgrounds

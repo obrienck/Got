@@ -50,11 +50,15 @@ export interface OperationContext {
   currentBranch: string | null
   // A merge/rebase/cherry-pick/revert is already in progress
   operationInProgress: boolean
+  // Commits (among those loaded) that are strict ancestors of HEAD — where an
+  // interactive rebase can start. Omitted: never offered.
+  rebaseBases?: Set<string>
 }
 
 export type GraphAction =
   | { type: 'merge'; ref: string; label: string }
   | { type: 'rebase'; onto: string; label: string }
+  | { type: 'interactive-rebase'; base: string; label: string }
 
 export interface MenuItem {
   label: string
@@ -94,8 +98,36 @@ function disable(items: MenuItem[], reason: string | null): MenuItem[] {
   return reason ? items.map(({ label }) => ({ label, disabledReason: reason })) : items
 }
 
+/** Every loaded commit reachable from `head` (excluding `head` itself). */
+export function ancestorsOf(
+  commits: { hash: string; parents: string[] }[],
+  head: string | null | undefined
+): Set<string> {
+  const ancestors = new Set<string>()
+  if (!head) return ancestors
+  const parentsByHash = new Map(commits.map((c) => [c.hash, c.parents]))
+  const queue = [...(parentsByHash.get(head) ?? [])]
+  while (queue.length > 0) {
+    const hash = queue.pop() as string
+    if (ancestors.has(hash)) continue
+    ancestors.add(hash)
+    queue.push(...(parentsByHash.get(hash) ?? []))
+  }
+  return ancestors
+}
+
 /** Right-click menu for a commit row or a branch label. */
 export function contextMenuItems(target: GraphTarget, ctx: OperationContext): MenuItem[] {
+  const items = mergeRebaseItems(target, ctx)
+  if (target.kind !== 'commit' || !ctx.rebaseBases?.has(target.hash)) return items
+  const interactive: MenuItem = {
+    label: 'Interactive rebase from here…',
+    action: { type: 'interactive-rebase', base: target.hash, label: `commit ${short(target.hash)}` }
+  }
+  return [...items, ...disable([interactive], blocked(ctx))]
+}
+
+function mergeRebaseItems(target: GraphTarget, ctx: OperationContext): MenuItem[] {
   const current = ctx.currentBranch || 'current branch'
   const reason = blocked(ctx)
   let items: MenuItem[]

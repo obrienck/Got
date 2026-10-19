@@ -83,6 +83,10 @@ export const gitAPI = {
   continueOperation: (repoPath: string) => ipcRenderer.invoke('git:continueOperation', repoPath),
   abortOperation: (repoPath: string) => ipcRenderer.invoke('git:abortOperation', repoPath),
   skipOperation: (repoPath: string) => ipcRenderer.invoke('git:skipOperation', repoPath),
+  getInteractiveRebaseInfo: (repoPath: string, base: string) =>
+    ipcRenderer.invoke('git:getInteractiveRebaseInfo', repoPath, base),
+  interactiveRebase: (repoPath: string, base: string, head: string, entries: unknown[]) =>
+    ipcRenderer.invoke('git:interactiveRebase', repoPath, base, head, entries),
   markResolved: (repoPath: string, files: string[]) =>
     ipcRenderer.invoke('git:markResolved', repoPath, files),
   openInEditor: (repoPath: string, filePath: string) =>

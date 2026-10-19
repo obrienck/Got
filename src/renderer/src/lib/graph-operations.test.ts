@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ancestorsOf,
   contextMenuItems,
   dropMenuItems,
   parseRefs,
@@ -164,5 +165,38 @@ describe('dropMenuItems', () => {
     )
     expect(items[0].action).toBeUndefined()
     expect(items[0].disabledReason).toMatch(/in progress/)
+  })
+})
+
+describe('interactive rebase entry', () => {
+  const commits = [
+    { hash: 'h3', parents: ['h2'] },
+    { hash: 'h2', parents: ['h1'] },
+    { hash: 'h1', parents: [] },
+    { hash: 'x1', parents: ['h1'] }
+  ]
+
+  it('finds strict ancestors of HEAD among loaded commits', () => {
+    expect([...ancestorsOf(commits, 'h3')].sort()).toEqual(['h1', 'h2'])
+    expect(ancestorsOf(commits, null).size).toBe(0)
+  })
+
+  it('is offered only on ancestors of HEAD, and disabled while busy', () => {
+    const rebaseBases = ancestorsOf(commits, 'h3')
+    const target = (hash: string): GraphTarget => ({
+      kind: 'commit' as const,
+      hash,
+      refs: { refs: [], hasHead: false }
+    })
+    const ctx = { currentBranch: 'main', operationInProgress: false, rebaseBases }
+    const labels = (hash: string): string[] =>
+      contextMenuItems(target(hash), ctx).map((i) => i.label)
+    expect(labels('h2')).toContain('Interactive rebase from here…')
+    expect(labels('x1')).not.toContain('Interactive rebase from here…')
+
+    const busy = contextMenuItems(target('h2'), { ...ctx, operationInProgress: true })
+    const item = busy.find((i) => i.label === 'Interactive rebase from here…')
+    expect(item?.action).toBeUndefined()
+    expect(item?.disabledReason).toMatch(/operation in progress/)
   })
 })

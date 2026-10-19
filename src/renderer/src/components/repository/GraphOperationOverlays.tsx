@@ -1,12 +1,21 @@
 // src/renderer/src/components/repository/GraphOperationOverlays.tsx
 // Floating UI for merge/rebase from the graph: the right-click/drop menu, the
-// confirmation dialogs, and the result notice.
+// confirmation dialogs, the interactive rebase planner, and the result notice.
 
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ChevronDown, ChevronUp, X } from 'lucide-react'
 import { cn } from '../../lib/cn'
-import type { GraphOperations } from '../../hooks/useGraphOperations'
-import type { GraphAction } from '../../lib/graph-operations'
+import type { GraphOperations, MergeOrRebase } from '../../hooks/useGraphOperations'
+import {
+  REBASE_ACTIONS,
+  defaultGroupMessage,
+  groupNeedsMessage,
+  planGroups,
+  validatePlan,
+  withGroupMessages,
+  type RebaseAction,
+  type RebaseCommit
+} from '../../../../shared/interactive-rebase'
 import type { GraphSkin } from './GraphRefChips'
 
 const SKINS = {
@@ -45,7 +54,7 @@ const SKINS = {
 const buttonBase =
   'inline-flex h-8 items-center rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-indigo-500'
 
-function describe(action: GraphAction, current: string): { title: string; body: string } {
+function describe(action: MergeOrRebase, current: string): { title: string; body: string } {
   if (action.type === 'merge') {
     return {
       title: `Merge ${action.label} into ${current}?`,
@@ -141,11 +150,13 @@ function Dialog({
   skin,
   title,
   onCancel,
+  className,
   children
 }: {
   skin: GraphSkin
   title: string
   onCancel: () => void
+  className?: string
   children: React.ReactNode
 }): React.JSX.Element {
   useEffect(() => {
@@ -164,7 +175,7 @@ function Dialog({
       <div
         role="dialog"
         aria-modal="true"
-        className={cn('w-[440px] rounded-lg p-5', SKINS[skin].panel)}
+        className={cn('w-[440px] rounded-lg p-5', SKINS[skin].panel, className)}
       >
         <h2 className="mb-2 text-sm font-semibold">{title}</h2>
         {children}
@@ -225,6 +236,151 @@ function ConfirmAbortDialog({ operations, skin }: OverlaysProps): React.JSX.Elem
   )
 }
 
+const ACTION_HINTS: Record<RebaseAction, string> = {
+  pick: 'Keep as is',
+  reword: 'Keep, with a new message',
+  squash: 'Fold into the commit above, combining messages',
+  fixup: 'Fold into the commit above, keeping its message',
+  drop: 'Remove this commit'
+}
+
+function InteractiveRebaseDialog({ operations, skin }: OverlaysProps): React.JSX.Element | null {
+  const {
+    rebaseDraft: draft,
+    setRebaseAction,
+    moveRebaseEntry,
+    setRebaseMessage,
+    startRebaseDraft,
+    cancelRebaseDraft,
+    currentBranch,
+    busy
+  } = operations
+  const commitsByHash = useMemo(
+    () => new Map<string, RebaseCommit>((draft?.info.commits ?? []).map((c) => [c.hash, c])),
+    [draft?.info.commits]
+  )
+  if (!draft) return null
+
+  const s = SKINS[skin]
+  const { entries, messages } = draft
+  const groups = planGroups(entries)
+  // Row index → the group it heads, when that group needs a message
+  const messageGroups = new Map(
+    groups.filter((g) => groupNeedsMessage(g, entries)).map((g) => [g.head, g])
+  )
+  const plan = withGroupMessages(entries, messages, commitsByHash)
+  const problem = validatePlan(
+    plan,
+    draft.info.commits.map((c) => c.hash)
+  )
+  const branch = currentBranch || 'the current branch'
+  const field = cn(
+    'rounded border bg-transparent px-1.5 py-1 text-xs focus:outline-none focus:ring-1',
+    skin === 'synth'
+      ? 'border-[#00f0ff]/40 focus:ring-[#ff007f]'
+      : 'border-slate-600 focus:ring-indigo-500'
+  )
+
+  return (
+    <Dialog
+      skin={skin}
+      title={`Interactive rebase of ${branch}`}
+      onCancel={cancelRebaseDraft}
+      className="flex max-h-[85vh] w-[680px] flex-col"
+    >
+      <p className={cn('text-xs leading-relaxed', s.body)}>
+        The {entries.length === 1 ? 'commit' : `${entries.length} commits`} after {draft.label},
+        oldest first — they are replayed top to bottom. This rewrites them (new hashes), so avoid it
+        for commits you&apos;ve already pushed and shared. If a commit conflicts, the rebase stops
+        so you can resolve it, skip it, or abort. Once it has finished, the old tip stays reachable
+        as ORIG_HEAD and in the reflog.
+      </p>
+
+      <ol className="mt-3 min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
+        {entries.map((entry, i) => {
+          const commit = commitsByHash.get(entry.hash)
+          const group = messageGroups.get(i)
+          const folded = entry.action === 'squash' || entry.action === 'fixup'
+          return (
+            <li key={entry.hash}>
+              <div className={cn('flex items-center gap-2 text-xs', folded && 'pl-4')}>
+                <select
+                  value={entry.action}
+                  title={ACTION_HINTS[entry.action]}
+                  onChange={(e) => setRebaseAction(i, e.target.value as RebaseAction)}
+                  className={cn(field, 'w-[84px] shrink-0', skin === 'synth' && 'bg-[#140727]')}
+                >
+                  {REBASE_ACTIONS.map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                </select>
+                <span className={cn('shrink-0 font-mono', s.muted)}>{entry.hash.slice(0, 7)}</span>
+                <span
+                  className={cn(
+                    'min-w-0 flex-1 truncate',
+                    entry.action === 'drop' && 'line-through opacity-50',
+                    entry.action === 'fixup' && 'opacity-70'
+                  )}
+                  title={commit?.message}
+                >
+                  {commit?.subject}
+                </span>
+                <button
+                  title="Move up (earlier)"
+                  disabled={i === 0}
+                  onClick={() => moveRebaseEntry(i, -1)}
+                  className="shrink-0 opacity-70 hover:opacity-100 disabled:opacity-20"
+                >
+                  <ChevronUp className="h-4 w-4" />
+                </button>
+                <button
+                  title="Move down (later)"
+                  disabled={i === entries.length - 1}
+                  onClick={() => moveRebaseEntry(i, 1)}
+                  className="shrink-0 opacity-70 hover:opacity-100 disabled:opacity-20"
+                >
+                  <ChevronDown className="h-4 w-4" />
+                </button>
+              </div>
+              {group && (
+                <label className={cn('mt-1 block pl-[92px] text-[10px]', s.muted)}>
+                  {entry.action === 'reword' && !group.members.length
+                    ? 'New message'
+                    : 'Message for the combined commit'}
+                  <textarea
+                    rows={3}
+                    value={
+                      messages[entry.hash] ?? defaultGroupMessage(group, entries, commitsByHash)
+                    }
+                    onChange={(e) => setRebaseMessage(entry.hash, e.target.value)}
+                    className={cn(field, 'mt-0.5 block w-full resize-y font-mono')}
+                  />
+                </label>
+              )}
+            </li>
+          )
+        })}
+      </ol>
+
+      {problem && <p className="mt-3 text-xs text-rose-400">{problem}</p>}
+      <div className="mt-4 flex justify-end gap-2">
+        <button className={cn(buttonBase, s.button)} onClick={cancelRebaseDraft}>
+          Cancel
+        </button>
+        <button
+          className={cn(buttonBase, s.primary, 'disabled:opacity-50')}
+          disabled={!!problem || busy}
+          onClick={() => startRebaseDraft(plan)}
+        >
+          Start rebase
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
 function Notice({ operations, skin }: OverlaysProps): React.JSX.Element | null {
   const { notice, dismissNotice } = operations
   if (!notice) return null
@@ -254,6 +410,7 @@ export default function GraphOperationOverlays(props: OverlaysProps): React.JSX.
       <ContextMenu {...props} />
       <ConfirmActionDialog {...props} />
       <ConfirmAbortDialog {...props} />
+      <InteractiveRebaseDialog {...props} />
       <Notice {...props} />
     </>
   )

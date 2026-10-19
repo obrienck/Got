@@ -4,6 +4,7 @@ import type { OperationResult, OperationState } from '../shared/operation-state'
 import type { CommitSearchField } from '../shared/commit-search'
 import type { UndoResult, UndoState } from '../shared/undo'
 import type { RemoteCheckoutResult } from '../shared/remote-branch'
+import type { InteractiveRebaseInfo, RebasePlanEntry } from '../shared/interactive-rebase'
 
 interface StashApplyResult {
   ok: boolean
@@ -75,9 +76,7 @@ declare global {
       listDirectory: (
         repoPath: string,
         relativePath?: string
-      ) => Promise<
-        Array<{ name: string; path: string; isDirectory: boolean; isIgnored: boolean }>
-      >
+      ) => Promise<Array<{ name: string; path: string; isDirectory: boolean; isIgnored: boolean }>>
       getFileBlame: (repoPath: string, filePath: string) => Promise<string>
       fetch: (repoPath: string) => Promise<any>
       // Hunk/line staging — raw diff for one file, and `git apply` of a patch on stdin
@@ -107,6 +106,15 @@ declare global {
       abortOperation: (repoPath: string) => Promise<OperationState>
       skipOperation: (repoPath: string) => Promise<OperationResult>
       markResolved: (repoPath: string, files: string[]) => Promise<void>
+      // Interactive rebase of the commits after `base`. Info rejects with a
+      // user-facing reason (dirty tree, merges, detached HEAD, ...).
+      getInteractiveRebaseInfo: (repoPath: string, base: string) => Promise<InteractiveRebaseInfo>
+      interactiveRebase: (
+        repoPath: string,
+        base: string,
+        head: string,
+        entries: RebasePlanEntry[]
+      ) => Promise<OperationResult>
       // Local repos only
       openInEditor: (
         repoPath: string,

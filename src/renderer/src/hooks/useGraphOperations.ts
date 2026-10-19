@@ -3,11 +3,17 @@
 // the confirmation step, and the in-progress operation (banner, continue /
 // skip / abort, conflicted files). Shared by the normal and synthwave views.
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { OperationResult, OperationState } from '../../../shared/operation-state'
+import type {
+  InteractiveRebaseInfo,
+  RebaseAction,
+  RebasePlanEntry
+} from '../../../shared/interactive-rebase'
 import {
   REF_DRAG_TYPE,
+  ancestorsOf,
   contextMenuItems,
   dropMenuItems,
   type GraphAction,
@@ -16,10 +22,22 @@ import {
   type MenuItem
 } from '../lib/graph-operations'
 
+// Actions confirmed by the simple dialog; interactive rebase has its own
+export type MergeOrRebase = Exclude<GraphAction, { type: 'interactive-rebase' }>
+
 export interface GraphMenu {
   x: number
   y: number
   items: MenuItem[]
+}
+
+/** An interactive rebase being planned in the dialog. `messages` holds the
+ *  messages the user typed, keyed by the group head's hash. */
+export interface RebaseDraft {
+  info: InteractiveRebaseInfo
+  label: string
+  entries: { hash: string; action: RebaseAction }[]
+  messages: Record<string, string>
 }
 
 export interface GraphNotice {
@@ -48,10 +66,18 @@ export interface GraphOperations {
   dropOnTarget: (event: React.DragEvent, target: GraphTarget) => void
 
   // Confirmation before a merge/rebase starts
-  pending: { action: GraphAction; noFf: boolean } | null
+  pending: { action: MergeOrRebase; noFf: boolean } | null
   setPendingNoFf: (noFf: boolean) => void
   confirmPending: () => void
   cancelPending: () => void
+
+  // Interactive rebase planning
+  rebaseDraft: RebaseDraft | null
+  setRebaseAction: (index: number, action: RebaseAction) => void
+  moveRebaseEntry: (index: number, delta: -1 | 1) => void
+  setRebaseMessage: (headHash: string, message: string) => void
+  startRebaseDraft: (plan: RebasePlanEntry[]) => void
+  cancelRebaseDraft: () => void
 
   // In-progress operation
   continueOperation: () => void
@@ -73,6 +99,10 @@ interface Options {
   currentBranch: string | null
   localBranches: string[]
   isRemote: boolean
+  // Loaded commits and the HEAD commit, to know where an interactive rebase
+  // can start
+  commits?: { hash: string; parents: string[] }[]
+  headHash?: string | null
 }
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err))
@@ -103,7 +133,9 @@ export function useGraphOperations({
   repoPath,
   currentBranch,
   localBranches,
-  isRemote
+  isRemote,
+  commits,
+  headHash
 }: Options): GraphOperations {
   const queryClient = useQueryClient()
 
@@ -121,6 +153,8 @@ export function useGraphOperations({
   const [dropHover, setDropHover] = useState<string | null>(null)
   // The dragged label — dataTransfer can't be read during dragover
   const [dragSource, setDragSource] = useState<GraphRef | null>(null)
+  const [rebaseDraft, setRebaseDraft] = useState<RebaseDraft | null>(null)
+  const rebaseBases = useMemo(() => ancestorsOf(commits ?? [], headHash), [commits, headHash])
 
   // Success notices clear themselves; errors and stops stay until dismissed
   useEffect(() => {
@@ -167,7 +201,7 @@ export function useGraphOperations({
   const onError = (err: unknown): void => setNotice({ tone: 'error', message: errorMessage(err) })
 
   const startMutation = useMutation({
-    mutationFn: ({ action, noFf }: { action: GraphAction; noFf: boolean }) =>
+    mutationFn: ({ action, noFf }: { action: MergeOrRebase; noFf: boolean }) =>
       action.type === 'merge'
         ? window.gitAPI.merge(repoPath, action.ref, { noFf })
         : window.gitAPI.rebase(repoPath, action.onto),
@@ -178,6 +212,29 @@ export function useGraphOperations({
           ? `Merged ${action.label} into ${currentBranch}`
           : `Rebased ${currentBranch} onto ${action.label}`
       ),
+    onError,
+    onSettled: refresh
+  })
+
+  // Loading the commits for the dialog doubles as the up-front checks (clean
+  // tree, no merges, ...), so a refusal shows before anything is planned.
+  const rebaseInfoMutation = useMutation({
+    mutationFn: ({ base }: { base: string; label: string }) =>
+      window.gitAPI.getInteractiveRebaseInfo(repoPath, base),
+    onSuccess: (info, { label }) =>
+      setRebaseDraft({
+        info,
+        label,
+        entries: info.commits.map((c) => ({ hash: c.hash, action: 'pick' })),
+        messages: {}
+      }),
+    onError
+  })
+
+  const interactiveMutation = useMutation({
+    mutationFn: ({ info, plan }: { info: InteractiveRebaseInfo; plan: RebasePlanEntry[] }) =>
+      window.gitAPI.interactiveRebase(repoPath, info.base, info.head, plan),
+    onSuccess: (result) => report(result, `Rewrote ${currentBranch}`),
     onError,
     onSettled: refresh
   })
@@ -214,6 +271,8 @@ export function useGraphOperations({
 
   const busy =
     startMutation.isPending ||
+    rebaseInfoMutation.isPending ||
+    interactiveMutation.isPending ||
     continueMutation.isPending ||
     skipMutation.isPending ||
     abortMutation.isPending ||
@@ -221,8 +280,13 @@ export function useGraphOperations({
 
   const operationContext = {
     currentBranch,
-    operationInProgress: !!state?.kind || busy
+    operationInProgress: !!state?.kind || busy,
+    rebaseBases
   }
+
+  const updateDraftEntries = (
+    update: (entries: RebaseDraft['entries']) => RebaseDraft['entries']
+  ): void => setRebaseDraft((d) => (d ? { ...d, entries: update(d.entries) } : d))
 
   const openMenuAt = (event: React.MouseEvent | React.DragEvent, items: MenuItem[]): void => {
     if (items.length === 0) return
@@ -285,7 +349,12 @@ export function useGraphOperations({
     openContextMenu,
     chooseAction: (action) => {
       setMenu(null)
-      setPending({ action, noFf: false })
+      if (action.type === 'interactive-rebase') {
+        setNotice(null)
+        rebaseInfoMutation.mutate({ base: action.base, label: action.label })
+      } else {
+        setPending({ action, noFf: false })
+      }
     },
 
     dropHover,
@@ -303,6 +372,27 @@ export function useGraphOperations({
       startMutation.mutate(pending)
     },
     cancelPending: () => setPending(null),
+
+    rebaseDraft,
+    setRebaseAction: (index, action) =>
+      updateDraftEntries((entries) => entries.map((e, i) => (i === index ? { ...e, action } : e))),
+    moveRebaseEntry: (index, delta) =>
+      updateDraftEntries((entries) => {
+        const to = index + delta
+        if (to < 0 || to >= entries.length) return entries
+        const next = [...entries]
+        ;[next[index], next[to]] = [next[to], next[index]]
+        return next
+      }),
+    setRebaseMessage: (headHash, message) =>
+      setRebaseDraft((d) => (d ? { ...d, messages: { ...d.messages, [headHash]: message } } : d)),
+    startRebaseDraft: (plan) => {
+      if (!rebaseDraft) return
+      setRebaseDraft(null)
+      setNotice(null)
+      interactiveMutation.mutate({ info: rebaseDraft.info, plan })
+    },
+    cancelRebaseDraft: () => setRebaseDraft(null),
 
     continueOperation: () => {
       setNotice(null)

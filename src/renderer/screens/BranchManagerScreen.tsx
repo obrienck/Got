@@ -3,7 +3,7 @@
 // and a commit history list. Layout matches the Stitch mockup
 // (project 428850243772848549, screen e26c72d5c89547f78aabbb2a86dbd88d).
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft,
@@ -16,6 +16,7 @@ import {
   Archive,
   Check,
   Loader2,
+  Search,
   X
 } from 'lucide-react'
 import { cn } from '../src/lib/cn'
@@ -61,6 +62,9 @@ function StashActionButton({
     />
   )
 }
+import ResizeHandle from '../src/components/ResizeHandle'
+import { useResizableWidth, PANELS } from '../src/lib/use-resizable-width'
+import { filterBranches } from '../src/lib/branch-filter'
 
 interface BranchManagerScreenProps {
   repoPath: string
@@ -80,6 +84,22 @@ export default function BranchManagerScreen({
   const [newBranchName, setNewBranchName] = useState('')
   const [selectedStashHash, setSelectedStashHash] = useState<string | null>(null)
   const [confirmDropHash, setConfirmDropHash] = useState<string | null>(null)
+  const [refQuery, setRefQuery] = useState('')
+  const filterRef = useRef<HTMLInputElement>(null)
+  const sidebar = useResizableWidth(PANELS.branchManagerLeft)
+
+  // Cmd/Ctrl+F jumps to the branch filter
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault()
+        filterRef.current?.focus()
+        filterRef.current?.select()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   const invalidateRefs = (): void => {
     queryClient.invalidateQueries({ queryKey: ['status', repoPath] })
@@ -164,6 +184,13 @@ export default function BranchManagerScreen({
   const stashes: any[] = stashesData?.all || []
   const commits: any[] = logData?.all || []
   const repoName = repoDisplayName(repoPath)
+
+  const filteredLocals = filterBranches(locals, refQuery)
+  const filteredRemotes = filterBranches(remotes, refQuery)
+  const filteredTags = filterBranches(tags, refQuery)
+  const countLabel = (shown: number, total: number): string =>
+    refQuery ? `${shown}/${total}` : String(total)
+  const emptyLabel = (none: string): string => (refQuery ? 'No matches' : none)
 
   const ahead = statusData?.ahead ?? 0
   const behind = statusData?.behind ?? 0
@@ -327,12 +354,58 @@ export default function BranchManagerScreen({
         {/* Sidebar */}
         <aside
           className={cn(
-            'w-64 flex flex-col shrink-0',
+            'flex flex-col shrink-0',
             synth ? '' : 'border-r border-[#2d2d35] bg-[#1a1a1f]'
           )}
-          style={synth ? { background: '#140727', borderRight: '1px solid #3c2e50' } : undefined}
+          style={
+            synth
+              ? { width: sidebar.width, background: '#140727', borderRight: '1px solid #3c2e50' }
+              : { width: sidebar.width }
+          }
         >
-          <div className="p-4 space-y-6 overflow-y-auto">
+          {/* Filter — narrows the branch and tag lists below */}
+          <div className="relative shrink-0 px-4 pt-4 pb-2">
+            <Search
+              className={cn(
+                'pointer-events-none absolute left-6 top-1/2 mt-1 h-3.5 w-3.5 -translate-y-1/2',
+                synth ? 'text-[#ff007f]' : 'text-slate-500'
+              )}
+            />
+            <input
+              ref={filterRef}
+              value={refQuery}
+              onChange={(e) => setRefQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setRefQuery('')
+                  e.currentTarget.blur()
+                }
+              }}
+              placeholder={
+                IS_MAC ? 'Filter branches & tags (⌘F)' : 'Filter branches & tags (Ctrl+F)'
+              }
+              spellCheck={false}
+              className={cn(
+                'h-8 w-full rounded pl-8 pr-8 text-xs focus:outline-none focus:ring-1',
+                synth
+                  ? 'bg-[#0d0221] border border-[#ff007f]/50 text-[#00f0ff] placeholder:text-[#5c3f46] focus:ring-[#00f0ff]'
+                  : 'bg-[#0f0f12] border border-[#33333d] text-slate-200 placeholder:text-slate-500 focus:ring-indigo-500'
+              )}
+            />
+            {refQuery && (
+              <button
+                onClick={() => setRefQuery('')}
+                title="Clear filter"
+                className={cn(
+                  'absolute right-6 top-1/2 mt-1 -translate-y-1/2',
+                  synth ? 'text-[#ff007f] hover:text-white' : 'text-slate-500 hover:text-slate-200'
+                )}
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          <div className="flex-1 p-4 pt-2 space-y-6 overflow-y-auto">
             {/* Local Branches */}
             <section>
               <div className="flex items-center justify-between mb-2 px-1">
@@ -345,15 +418,16 @@ export default function BranchManagerScreen({
                   Local Branches
                 </h3>
                 <span className={cn('text-[10px]', synth ? 'text-[#5c3f46]' : 'text-slate-600')}>
-                  {locals.length}
+                  {countLabel(filteredLocals.length, locals.length)}
                 </span>
               </div>
               <ul className="space-y-0.5">
-                {locals.map((branch) => {
+                {filteredLocals.map((branch) => {
                   const isActive = branch === currentBranch
                   return (
                     <li key={branch}>
                       <button
+                        title={branch}
                         disabled={isActive || checkoutMutation.isPending}
                         onClick={() => checkoutMutation.mutate(branch)}
                         className={cn(
@@ -385,11 +459,11 @@ export default function BranchManagerScreen({
                     </li>
                   )
                 })}
-                {locals.length === 0 && (
+                {filteredLocals.length === 0 && (
                   <p
                     className={cn('text-xs px-1 py-1', synth ? 'text-[#5c3f46]' : 'text-slate-600')}
                   >
-                    No local branches
+                    {emptyLabel('No local branches')}
                   </p>
                 )}
               </ul>
@@ -407,12 +481,12 @@ export default function BranchManagerScreen({
                   Remote Branches
                 </h3>
                 <span className={cn('text-[10px]', synth ? 'text-[#5c3f46]' : 'text-slate-600')}>
-                  {remotes.length}
+                  {countLabel(filteredRemotes.length, remotes.length)}
                 </span>
               </div>
               <RemoteCheckoutNotice remoteCheckout={remoteCheckout} synth={synth} />
               <ul className="space-y-0.5">
-                {remotes.map((branch) => (
+                {filteredRemotes.map((branch) => (
                   <li key={branch}>
                     <button
                       disabled={remoteCheckout.checkoutMutation.isPending}
@@ -440,11 +514,11 @@ export default function BranchManagerScreen({
                     </button>
                   </li>
                 ))}
-                {remotes.length === 0 && (
+                {filteredRemotes.length === 0 && (
                   <p
                     className={cn('text-xs px-1 py-1', synth ? 'text-[#5c3f46]' : 'text-slate-600')}
                   >
-                    No remote branches
+                    {emptyLabel('No remote branches')}
                   </p>
                 )}
               </ul>
@@ -462,13 +536,14 @@ export default function BranchManagerScreen({
                   Tags
                 </h3>
                 <span className={cn('text-[10px]', synth ? 'text-[#5c3f46]' : 'text-slate-600')}>
-                  {tags.length}
+                  {countLabel(filteredTags.length, tags.length)}
                 </span>
               </div>
               <ul className="space-y-0.5">
-                {tags.map((tag) => (
+                {filteredTags.map((tag) => (
                   <li key={tag}>
                     <div
+                      title={tag}
                       className={cn(
                         'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
                         synth
@@ -481,11 +556,11 @@ export default function BranchManagerScreen({
                     </div>
                   </li>
                 ))}
-                {tags.length === 0 && (
+                {filteredTags.length === 0 && (
                   <p
                     className={cn('text-xs px-1 py-1', synth ? 'text-[#5c3f46]' : 'text-slate-600')}
                   >
-                    No tags yet
+                    {emptyLabel('No tags yet')}
                   </p>
                 )}
               </ul>
@@ -628,10 +703,16 @@ export default function BranchManagerScreen({
             </section>
           </div>
         </aside>
+        <ResizeHandle
+          resizable={sidebar}
+          panel="left"
+          label="Resize branch sidebar"
+          synth={synth}
+        />
 
         {/* Branch detail / history */}
         <section
-          className={cn('flex-1 flex flex-col', synth ? '' : 'bg-[#0f0f12]')}
+          className={cn('flex-1 min-w-0 flex flex-col', synth ? '' : 'bg-[#0f0f12]')}
           style={synth ? { background: '#0d0221' } : undefined}
         >
           {selectedStash ? (

@@ -5,7 +5,7 @@
 // their normal styling — they're complex components the Stitch mockup
 // didn't cover, and they still read fine inside the retro shell.
 
-import React, { useMemo } from 'react'
+import React, { useMemo, useState } from 'react'
 import { Terminal, Plus, Loader2, Settings, Save, Undo2, Redo2 } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { initialsFor, avatarColorFor } from '../../lib/avatar'
@@ -16,6 +16,9 @@ import DiffView from '../DiffView'
 import BlameView from '../BlameView'
 import ChangesView from '../ChangesView'
 import ThemeToggle from '../ThemeToggle'
+import ResizeHandle from '../ResizeHandle'
+import { useResizableWidth, PANELS } from '../../lib/use-resizable-width'
+import { filterBranches } from '../../lib/branch-filter'
 import { useVirtualRows } from '../../lib/use-virtual-rows'
 import { useSearchScroll } from '../../lib/use-commit-search'
 import GraphLayer from './GraphLayer'
@@ -91,6 +94,14 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
     unstageMutation,
     userConfig
   } = props
+
+  const leftPanel = useResizableWidth(PANELS.repoLeft)
+  const rightPanel = useResizableWidth(PANELS.repoRight)
+  const [branchQuery, setBranchQuery] = useState('')
+  const visibleBranches = useMemo(
+    () => filterBranches(branches, branchQuery),
+    [branches, branchQuery]
+  )
 
   // Only the commit rows on screen (plus overscan) are rendered.
   const commits: any[] = useMemo(() => logData?.all || [], [logData])
@@ -233,8 +244,12 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
       <div className="flex flex-1 overflow-hidden">
         {/* Left Sidebar */}
         <aside
-          className="flex h-full w-[280px] shrink-0 flex-col"
-          style={{ background: '#140727', borderRight: '1px solid #3c2e50' }}
+          className="flex h-full shrink-0 flex-col"
+          style={{
+            width: leftPanel.width,
+            background: '#140727',
+            borderRight: '1px solid #3c2e50'
+          }}
         >
           <div className="flex items-center justify-between border-b border-[#ff007f]/40 p-3.5">
             <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-[#ff007f] neon-text-pink">
@@ -252,16 +267,47 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
             />
 
             <div className="mt-8 border-t border-[#ff007f]/30 pt-4">
-              <span className="mb-2 block px-2 text-[10px] font-bold uppercase tracking-widest text-[#00f0ff] neon-text-cyan">
-                LOCAL BRANCHES
-              </span>
+              <div className="mb-2 flex items-center justify-between px-2">
+                <span className="text-[10px] font-bold uppercase tracking-widest text-[#00f0ff] neon-text-cyan">
+                  LOCAL BRANCHES
+                </span>
+                <span className="text-[10px] text-[#5c3f46]">
+                  {branchQuery ? `${visibleBranches.length}/${branches.length}` : branches.length}
+                </span>
+              </div>
+              <div className="relative mb-2 px-1">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-[#ff007f]">
+                  {'>'}
+                </span>
+                <input
+                  value={branchQuery}
+                  onChange={(e) => setBranchQuery(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Escape' && setBranchQuery('')}
+                  placeholder="grep branches_"
+                  spellCheck={false}
+                  className="h-7 w-full rounded border border-[#ff007f]/50 bg-[#0d0221] pl-6 pr-7 text-xs text-[#00f0ff] placeholder:text-[#5c3f46] focus:outline-none focus:ring-1 focus:ring-[#00f0ff]"
+                />
+                {branchQuery && (
+                  <button
+                    onClick={() => setBranchQuery('')}
+                    title="Clear filter"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-[#ff007f] hover:text-white"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
               <div className="flex flex-col gap-1.5">
-                {branches.map((branch) => {
+                {branchQuery && visibleBranches.length === 0 && (
+                  <p className="px-2 py-1 text-xs text-[#5c3f46]">{'// no branches match'}</p>
+                )}
+                {visibleBranches.map((branch) => {
                   const isActive = branch === currentBranch
                   const color = branchColors[branch] || '#ff007f'
                   return (
                     <button
                       key={branch}
+                      title={branch}
                       disabled={checkoutMutation.isPending || isActive}
                       onClick={() => !isActive && checkoutMutation.mutate(branch)}
                       className={cn(
@@ -271,11 +317,14 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
                           : 'text-[#ecdcff]/70 hover:bg-[#26193a] hover:text-[#00f0ff]'
                       )}
                     >
-                      <span className="flex items-center gap-1.5 truncate">
-                        {isActive ? '★' : <span style={{ color }}>↳</span>} {branch}
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="shrink-0">
+                          {isActive ? '★' : <span style={{ color }}>↳</span>}
+                        </span>
+                        <span className="truncate">{branch}</span>
                       </span>
                       {isActive && (
-                        <span className="rounded bg-[#ff007f] px-1 text-[9px] uppercase text-white">
+                        <span className="shrink-0 rounded bg-[#ff007f] px-1 text-[9px] uppercase text-white">
                           active
                         </span>
                       )}
@@ -319,6 +368,7 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
             )}
           </div>
         </aside>
+        <ResizeHandle resizable={leftPanel} panel="left" label="Resize repository sidebar" synth />
 
         {/* Center Main Area — Commit Graph */}
         <section
@@ -544,9 +594,14 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
         </section>
 
         {/* Right Panel — Staged/Unstaged + Commit */}
+        <ResizeHandle resizable={rightPanel} panel="right" label="Resize changes panel" synth />
         <aside
-          className="flex h-full w-[320px] shrink-0 flex-col"
-          style={{ background: '#140727', borderLeft: '1px solid #3c2e50' }}
+          className="flex h-full shrink-0 flex-col"
+          style={{
+            width: rightPanel.width,
+            background: '#140727',
+            borderLeft: '1px solid #3c2e50'
+          }}
         >
           <div className="flex items-center justify-between border-b border-[#ff007f]/40 p-3">
             <span className="flex items-center gap-1 text-xs font-bold uppercase tracking-widest text-[#ff007f] neon-text-pink">
@@ -615,7 +670,9 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
                         >
                           {info.letter}
                         </span>
-                        <span className="flex-1 truncate text-[#ecdcff]">{f.path}</span>
+                        <span className="flex-1 truncate text-[#ecdcff]" title={f.path}>
+                          {f.path}
+                        </span>
                       </div>
                     )
                   })}
@@ -668,7 +725,9 @@ export default function SynthRepositoryView(props: RepositoryViewContentProps): 
                         >
                           {info.letter}
                         </span>
-                        <span className="flex-1 truncate text-[#ecdcff]">{f.path}</span>
+                        <span className="flex-1 truncate text-[#ecdcff]" title={f.path}>
+                          {f.path}
+                        </span>
                       </div>
                     )
                   })}

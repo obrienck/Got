@@ -2,7 +2,7 @@
 // The standard (non-synthwave) repository view: top bar + left sidebar +
 // commit graph + right panel.
 
-import React, { useMemo } from 'react'
+import React, { useMemo, useState } from 'react'
 import {
   GitPullRequest,
   ArrowDownToLine,
@@ -15,7 +15,9 @@ import {
   Server,
   Undo2,
   Redo2,
-  Cloud
+  Cloud,
+  Search,
+  X
 } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { initialsFor, avatarColorFor } from '../../lib/avatar'
@@ -28,6 +30,9 @@ import ChangesView from '../ChangesView'
 import ThemeToggle from '../ThemeToggle'
 import StashButton from '../StashButton'
 import RemoteCheckoutNotice from '../RemoteCheckoutNotice'
+import ResizeHandle from '../ResizeHandle'
+import { useResizableWidth, PANELS } from '../../lib/use-resizable-width'
+import { filterBranches } from '../../lib/branch-filter'
 import gotLogo from '../../assets/got-logo-transparent.png'
 import { useVirtualRows } from '../../lib/use-virtual-rows'
 import { useSearchScroll } from '../../lib/use-commit-search'
@@ -186,6 +191,14 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
     userConfig
   } = props
 
+  const leftPanel = useResizableWidth(PANELS.repoLeft)
+  const rightPanel = useResizableWidth(PANELS.repoRight)
+  const [branchQuery, setBranchQuery] = useState('')
+  const visibleBranches = useMemo(
+    () => filterBranches(branches, branchQuery),
+    [branches, branchQuery]
+  )
+
   // Only the commit rows on screen (plus overscan) are rendered.
   const commits: any[] = useMemo(() => logData?.all || [], [logData])
   const selectedRow = useMemo(
@@ -342,7 +355,10 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
       {/* Main Content Area */}
       <div className="flex flex-1 overflow-hidden">
         {/* Left Sidebar */}
-        <div className="flex h-full w-[280px] shrink-0 flex-col border-r border-[#2d2d35] bg-[#1a1a1f]">
+        <div
+          style={{ width: leftPanel.width }}
+          className="flex h-full shrink-0 flex-col border-r border-[#2d2d35] bg-[#1a1a1f]"
+        >
           <div className="flex h-10 items-center justify-between px-4">
             <h2 className="text-[11px] font-bold tracking-wider text-slate-500">REPOSITORY</h2>
             <Button variant="ghost" size="icon" className="h-6 w-6 text-slate-400 hover:text-white">
@@ -363,18 +379,45 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
 
             {/* Local Branches */}
             <div className="mt-8">
-              <div className="flex h-8 items-center px-2">
+              <div className="flex h-8 items-center justify-between px-2">
                 <h2 className="text-[11px] font-bold tracking-wider text-slate-500">
                   LOCAL BRANCHES
                 </h2>
+                <span className="text-[10px] text-slate-600">
+                  {branchQuery ? `${visibleBranches.length}/${branches.length}` : branches.length}
+                </span>
+              </div>
+              <div className="relative mb-1.5 px-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                <input
+                  value={branchQuery}
+                  onChange={(e) => setBranchQuery(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Escape' && setBranchQuery('')}
+                  placeholder="Filter branches"
+                  spellCheck={false}
+                  className="h-7 w-full rounded border border-[#33333d] bg-[#0f0f12] pl-7 pr-7 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                />
+                {branchQuery && (
+                  <button
+                    onClick={() => setBranchQuery('')}
+                    title="Clear filter"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
               <div className="flex flex-col gap-0.5">
-                {branches.map((branch) => {
+                {branchQuery && visibleBranches.length === 0 && (
+                  <p className="px-2 py-1 text-xs text-slate-600">No branches match</p>
+                )}
+                {visibleBranches.map((branch) => {
                   const isActive = branch === currentBranch
                   const color = branchColors[branch] || '#a855f7'
                   return (
                     <button
                       key={branch}
+                      title={branch}
                       disabled={checkoutMutation.isPending || isActive}
                       onClick={() => !isActive && checkoutMutation.mutate(branch)}
                       className={cn(
@@ -430,6 +473,7 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
             )}
           </ScrollArea>
         </div>
+        <ResizeHandle resizable={leftPanel} panel="left" label="Resize repository sidebar" />
 
         {/* Center Main Area — Commit Graph */}
         <div className="flex flex-1 flex-col overflow-hidden bg-[#0f0f12]">
@@ -632,7 +676,11 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
         </div>
 
         {/* Right Panel — Staged/Unstaged + Commit */}
-        <div className="flex h-full w-[320px] shrink-0 flex-col border-l border-[#2d2d35] bg-[#1a1a1f] shadow-xl z-20">
+        <ResizeHandle resizable={rightPanel} panel="right" label="Resize changes panel" />
+        <div
+          style={{ width: rightPanel.width }}
+          className="flex h-full shrink-0 flex-col border-l border-[#2d2d35] bg-[#1a1a1f] shadow-xl z-20"
+        >
           <ScrollArea className="flex-1 p-4 pb-0">
             {/* Staged Section */}
             <div className="mb-6">
@@ -686,7 +734,9 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
                         >
                           {info.letter}
                         </span>
-                        <span className="flex-1 truncate group-hover:text-white">{f.path}</span>
+                        <span className="flex-1 truncate group-hover:text-white" title={f.path}>
+                          {f.path}
+                        </span>
                       </div>
                     )
                   })}
@@ -745,7 +795,9 @@ export default function NormalRepositoryView(props: RepositoryViewContentProps):
                         >
                           {info.letter}
                         </span>
-                        <span className="flex-1 truncate group-hover:text-white">{f.path}</span>
+                        <span className="flex-1 truncate group-hover:text-white" title={f.path}>
+                          {f.path}
+                        </span>
                       </div>
                     )
                   })}
